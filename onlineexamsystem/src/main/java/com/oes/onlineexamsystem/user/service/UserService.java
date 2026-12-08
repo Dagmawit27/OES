@@ -14,6 +14,8 @@ import com.oes.onlineexamsystem.user.repository.RoleRepository;
 import com.oes.onlineexamsystem.user.repository.UserRepository;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -79,6 +81,11 @@ public class UserService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "instructors", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "instructorByUserId", allEntries = true)
+    })
     public UserResponse createUser(CreateUserRequest request) {
         if (userRepository.existsByEmailIgnoreCase(request.getEmail().trim())) {
             throw new DuplicateResourceException("User", "email", request.getEmail().trim());
@@ -106,6 +113,16 @@ public class UserService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "instructors", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "instructorByUserId", key = "#id"),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", key = "#id"),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
@@ -136,6 +153,16 @@ public class UserService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "instructors", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "instructorByUserId", key = "#id"),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", key = "#id"),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
     public void deactivateUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));

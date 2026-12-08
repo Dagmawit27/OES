@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { academicApi } from "@/lib/api/academic";
 import { apiClient } from "@/lib/api/client";
@@ -47,6 +48,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   GraduationCap,
   BookOpen,
+  Building2,
   Users,
   UploadCloud,
   FileSpreadsheet,
@@ -97,11 +99,14 @@ export default function AdminAcademicHubPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [allInstructors, setAllInstructors] = useState<Instructor[]>([]);
   const [instructorUsers, setInstructorUsers] = useState<User[]>([]);
+  const [studentUsers, setStudentUsers] = useState<User[]>([]);
+  const [allRegisteredStudents, setAllRegisteredStudents] = useState<Student[]>([]);
 
   // Cascading Scope State — starts with NO Degree Program selected
   const [programSearch, setProgramSearch] = useState("");
   const [selectedProgramId, setSelectedProgramId] = useState<number | null>(null);
   const [selectedSemesterId, setSelectedSemesterId] = useState<number | null>(null);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | null>(null);
   const [selectedOfferingId, setSelectedOfferingId] = useState<number | null>(null);
   const [recordsTab, setRecordsTab] = useState<RecordsTab>("students");
   const [recordSearch, setRecordSearch] = useState("");
@@ -112,6 +117,7 @@ export default function AdminAcademicHubPage() {
   // Pagination state (5 items per page across every list)
   const [programPage, setProgramPage] = useState(1);
   const [semesterPage, setSemesterPage] = useState(1);
+  const [departmentPage, setDepartmentPage] = useState(1);
   const [coursePage, setCoursePage] = useState(1);
   const [studentPage, setStudentPage] = useState(1);
   const [facultyPage, setFacultyPage] = useState(1);
@@ -143,7 +149,7 @@ export default function AdminAcademicHubPage() {
   const [editingOffering, setEditingOffering] = useState<CourseOffering | null>(null);
   const [viewingOffering, setViewingOffering] = useState<CourseOffering | null>(null);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
-  const [selectedEnrollStudentId, setSelectedEnrollStudentId] = useState<number>(0);
+  const [selectedEnrollStudentKey, setSelectedEnrollStudentKey] = useState<string>("");
   const [showInstructorModal, setShowInstructorModal] = useState(false);
 
   // Forms
@@ -215,14 +221,15 @@ export default function AdminAcademicHubPage() {
     try {
       setLoading(true);
       setLoadError(null);
-      const [deptRes, progRes, yearRes, semRes, courseRes, insRes, usersRes] = await Promise.all([
+      const [deptRes, progRes, yearRes, semRes, courseRes, insRes, allStudentsRes, usersRes] = await Promise.all([
         academicApi.getDepartments(),
         academicApi.getPrograms(),
         academicApi.getAcademicYears(),
         academicApi.getAllSemesters(),
         academicApi.getCourses(),
         academicApi.getAllInstructors(),
-        apiClient.get<ApiResponse<{ content: User[] }>>("/users", { params: { size: 100 } }).catch(() => null),
+        academicApi.getAllStudents().catch(() => null),
+        apiClient.get<ApiResponse<{ content: User[] }>>("/users", { params: { size: 200 } }).catch(() => null),
       ]);
 
       const depts = deptRes.data || [];
@@ -238,12 +245,15 @@ export default function AdminAcademicHubPage() {
       setSemesters(sems);
       setCourses(courseList);
       setAllInstructors(insList);
+      setAllRegisteredStudents(allStudentsRes?.data || []);
 
       if (usersRes?.data?.success && usersRes.data.data) {
-        const insUsers = usersRes.data.data.content.filter((u) =>
-          u.roles.includes("ROLE_INSTRUCTOR")
-        );
+        const allUsers = usersRes.data.data.content;
+        const insUsers = allUsers.filter((u) => u.roles.includes("ROLE_INSTRUCTOR"));
         setInstructorUsers(insUsers);
+        setStudentUsers(
+          allUsers.filter((u) => u.roles.includes("ROLE_STUDENT") && u.isActive)
+        );
         if (insUsers.length > 0 && depts.length > 0) {
           setInstructorForm((prev) => ({
             ...prev,
@@ -326,15 +336,46 @@ export default function AdminAcademicHubPage() {
     [departments, selectedProgram]
   );
 
+  // Auto-select first department inside the selected Degree Program
+  useEffect(() => {
+    if (!selectedProgramId) {
+      setSelectedDepartmentId(null);
+      return;
+    }
+    setSelectedDepartmentId((prev) => {
+      if (prev && selectedProgramDepartments.some((d) => d.id === prev)) return prev;
+      return selectedProgramDepartments[0]?.id ?? null;
+    });
+  }, [selectedProgramId, selectedProgramDepartments]);
+
+  const selectedDepartment = useMemo(
+    () => selectedProgramDepartments.find((d) => d.id === selectedDepartmentId) || null,
+    [selectedProgramDepartments, selectedDepartmentId]
+  );
+
   const selectedSemester = useMemo(
     () => semesters.find((s) => s.id === selectedSemesterId) || null,
     [semesters, selectedSemesterId]
   );
 
-  const termOfferings = useMemo(() => {
-    if (!selectedSemesterId) return programOfferings;
-    return programOfferings.filter((o) => o.semesterId === selectedSemesterId);
+  const courseCountByDepartment = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const o of programOfferings) {
+      if (selectedSemesterId && o.semesterId !== selectedSemesterId) continue;
+      if (o.departmentId) {
+        counts.set(o.departmentId, (counts.get(o.departmentId) || 0) + 1);
+      }
+    }
+    return counts;
   }, [programOfferings, selectedSemesterId]);
+
+  const termOfferings = useMemo(() => {
+    return programOfferings.filter((o) => {
+      if (selectedSemesterId && o.semesterId !== selectedSemesterId) return false;
+      if (selectedDepartmentId && o.departmentId !== selectedDepartmentId) return false;
+      return true;
+    });
+  }, [programOfferings, selectedSemesterId, selectedDepartmentId]);
 
   const selectedOffering = useMemo(
     () => termOfferings.find((o) => o.id === selectedOfferingId) || null,
@@ -389,18 +430,18 @@ export default function AdminAcademicHubPage() {
     fetchProgramScopedOfferings(selectedProgramId);
   }, [selectedProgramId, fetchProgramScopedOfferings]);
 
-  // Auto-select the first Course Assignment in the current (program, semester)
+  // Auto-select the first Course Assignment in the current (program, semester, department)
   useEffect(() => {
     if (!selectedProgramId || loadingOfferings) return;
     setSelectedOfferingId((prev) => {
       if (prev && termOfferings.some((o) => o.id === prev)) return prev;
       return termOfferings.length > 0 ? termOfferings[0].id : null;
     });
-  }, [selectedProgramId, selectedSemesterId, termOfferings, loadingOfferings]);
+  }, [selectedProgramId, selectedSemesterId, selectedDepartmentId, termOfferings, loadingOfferings]);
 
-  // Fetch backend-scoped Students & Faculty whenever Program or Course Assignment changes
+  // Fetch backend-scoped Students & Faculty whenever Program, Department, or Course Assignment changes
   const fetchScopedRecords = useCallback(
-    async (programId: number, offeringId: number | null) => {
+    async (programId: number, offeringId: number | null, departmentId: number | null) => {
       try {
         setLoadingRecords(true);
         setRecordsError(null);
@@ -411,7 +452,11 @@ export default function AdminAcademicHubPage() {
             ? academicApi.getOfferingEnrolledStudents(offeringId)
             : Promise.resolve(null),
           academicApi.getAllInstructors(
-            offeringId !== null ? { courseOfferingId: offeringId } : { programId }
+            offeringId !== null
+              ? { courseOfferingId: offeringId }
+              : departmentId !== null
+                ? { departmentId }
+                : { programId }
           ),
         ]);
 
@@ -442,8 +487,8 @@ export default function AdminAcademicHubPage() {
       setScopedInstructors([]);
       return;
     }
-    fetchScopedRecords(selectedProgramId, selectedOfferingId);
-  }, [selectedProgramId, selectedOfferingId, fetchScopedRecords]);
+    fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId);
+  }, [selectedProgramId, selectedOfferingId, selectedDepartmentId, fetchScopedRecords]);
 
   // Filtered Lists for Step 4
   const displayedEnrollments = useMemo(() => {
@@ -485,6 +530,11 @@ export default function AdminAcademicHubPage() {
     return programStudents.filter((st) => !enrolledStudentIds.has(st.id));
   }, [programStudents, courseEnrollments]);
 
+  const unassignedStudentUsers = useMemo(() => {
+    const registeredUserIds = new Set(allRegisteredStudents.map((st) => st.userId));
+    return studentUsers.filter((u) => !registeredUserIds.has(u.id));
+  }, [studentUsers, allRegisteredStudents]);
+
   // Reset pagination cleanly when search or scope changes
   useEffect(() => {
     setProgramPage(1);
@@ -492,6 +542,7 @@ export default function AdminAcademicHubPage() {
 
   useEffect(() => {
     setSemesterPage(1);
+    setDepartmentPage(1);
     setCoursePage(1);
     setStudentPage(1);
     setFacultyPage(1);
@@ -501,7 +552,7 @@ export default function AdminAcademicHubPage() {
     setCoursePage(1);
     setStudentPage(1);
     setFacultyPage(1);
-  }, [selectedSemesterId]);
+  }, [selectedSemesterId, selectedDepartmentId]);
 
   useEffect(() => {
     setStudentPage(1);
@@ -516,6 +567,10 @@ export default function AdminAcademicHubPage() {
   const pagedSemesters = useMemo(
     () => paginateItems(orderedSemesters, semesterPage),
     [orderedSemesters, semesterPage]
+  );
+  const pagedDepartments = useMemo(
+    () => paginateItems(selectedProgramDepartments, departmentPage),
+    [selectedProgramDepartments, departmentPage]
   );
   const pagedOfferings = useMemo(
     () => paginateItems(termOfferings, coursePage),
@@ -544,6 +599,12 @@ export default function AdminAcademicHubPage() {
 
   const handleSelectSemester = (semesterId: number) => {
     setSelectedSemesterId(semesterId);
+    setSelectedOfferingId(null);
+    setRecordSearch("");
+  };
+
+  const handleSelectDepartment = (departmentId: number) => {
+    setSelectedDepartmentId(departmentId);
     setSelectedOfferingId(null);
     setRecordSearch("");
   };
@@ -588,14 +649,18 @@ export default function AdminAcademicHubPage() {
 
   const openAssignCourseModal = () => {
     const targetYearId = selectedSemester?.academicYearId ?? academicYears[0]?.id;
-    const deptCourses = selectedProgram
-      ? programCourses.filter((c) => c.programId === selectedProgram.id)
-      : courses;
+    const deptCourses = selectedDepartmentId
+      ? programCourses.filter((c) => c.departmentId === selectedDepartmentId)
+      : selectedProgram
+        ? programCourses.filter((c) => c.programId === selectedProgram.id)
+        : courses;
     const defaultCourseId = deptCourses[0]?.id || 0;
     const programDeptIds = new Set(selectedProgramDepartments.map((d) => d.id));
-    const deptInstructors = selectedProgram
-      ? allInstructors.filter((ins) => programDeptIds.has(ins.departmentId))
-      : [];
+    const deptInstructors = selectedDepartmentId
+      ? allInstructors.filter((ins) => ins.departmentId === selectedDepartmentId)
+      : selectedProgram
+        ? allInstructors.filter((ins) => programDeptIds.has(ins.departmentId))
+        : [];
     const defaultInstructorId = deptInstructors[0]?.id || allInstructors[0]?.id || 0;
 
     setEditingOffering(null);
@@ -638,7 +703,12 @@ export default function AdminAcademicHubPage() {
   };
 
   const openEnrollStudentModal = () => {
-    setSelectedEnrollStudentId(availableStudentsToEnroll[0]?.id || 0);
+    const defaultKey = availableStudentsToEnroll[0]
+      ? `student:${availableStudentsToEnroll[0].id}`
+      : unassignedStudentUsers[0]
+        ? `user:${unassignedStudentUsers[0].id}`
+        : "";
+    setSelectedEnrollStudentKey(defaultKey);
     setShowEnrollModal(true);
   };
 
@@ -646,7 +716,11 @@ export default function AdminAcademicHubPage() {
     setInstructorForm((prev) => ({
       ...prev,
       departmentId:
-        selectedProgramDepartments[0]?.id || prev.departmentId || departments[0]?.id || 0,
+        selectedDepartmentId ||
+        selectedProgramDepartments[0]?.id ||
+        prev.departmentId ||
+        departments[0]?.id ||
+        0,
     }));
     setShowInstructorModal(true);
   };
@@ -809,7 +883,7 @@ export default function AdminAcademicHubPage() {
       }
       if (selectedProgramId) {
         await fetchProgramScopedOfferings(selectedProgramId, savedId ?? selectedOfferingId);
-        await fetchScopedRecords(selectedProgramId, savedId ?? selectedOfferingId);
+        await fetchScopedRecords(selectedProgramId, savedId ?? selectedOfferingId, selectedDepartmentId);
       }
     } catch (err) {
       toast.error(
@@ -838,19 +912,36 @@ export default function AdminAcademicHubPage() {
 
   const handleEnrollStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOffering || !selectedEnrollStudentId) return;
+    if (!selectedOffering || !selectedProgram || !selectedEnrollStudentKey) return;
 
     try {
       setSubmitting(true);
-      await academicApi.enrollStudent(selectedEnrollStudentId, selectedOffering.id);
+      let targetStudentId: number;
+
+      if (selectedEnrollStudentKey.startsWith("user:")) {
+        const userId = Number(selectedEnrollStudentKey.slice(5));
+        const studentRes = await academicApi.createStudent({
+          userId,
+          programId: selectedProgram.id,
+          registrationNumber: `STU-${String(userId).padStart(4, "0")}`,
+          yearOfStudy: selectedOffering.studentYearLevel || 1,
+        });
+        targetStudentId = studentRes.data.id;
+      } else {
+        targetStudentId = Number(selectedEnrollStudentKey.slice(8));
+      }
+
+      await academicApi.enrollStudent(targetStudentId, selectedOffering.id);
       toast.success("Student enrolled in course assignment");
       setShowEnrollModal(false);
-      if (selectedProgramId) {
-        await Promise.all([
-          fetchProgramScopedOfferings(selectedProgramId, selectedOffering.id),
-          fetchScopedRecords(selectedProgramId, selectedOffering.id),
-        ]);
-      }
+      await Promise.all([
+        fetchProgramScopedOfferings(selectedProgram.id, selectedOffering.id),
+        fetchScopedRecords(selectedProgram.id, selectedOffering.id, selectedDepartmentId),
+        academicApi
+          .getAllStudents()
+          .then((res) => setAllRegisteredStudents(res.data || []))
+          .catch(() => null),
+      ]);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to enroll student"));
     } finally {
@@ -865,7 +956,7 @@ export default function AdminAcademicHubPage() {
       if (selectedProgramId) {
         await Promise.all([
           fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
-          fetchScopedRecords(selectedProgramId, selectedOfferingId),
+          fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId),
         ]);
       }
     } catch (err) {
@@ -882,7 +973,7 @@ export default function AdminAcademicHubPage() {
       setShowInstructorModal(false);
       await loadFoundationData();
       if (selectedProgramId) {
-        await fetchScopedRecords(selectedProgramId, selectedOfferingId);
+        await fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId);
       }
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to create instructor profile"));
@@ -911,7 +1002,11 @@ export default function AdminAcademicHubPage() {
         if (selectedProgramId) {
           await Promise.all([
             fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
-            fetchScopedRecords(selectedProgramId, selectedOfferingId),
+            fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId),
+            academicApi
+              .getAllStudents()
+              .then((allRes) => setAllRegisteredStudents(allRes.data || []))
+              .catch(() => null),
           ]);
         }
       } else {
@@ -970,10 +1065,12 @@ export default function AdminAcademicHubPage() {
 
   const scopeBreadcrumb = selectedProgram
     ? selectedOffering && selectedSemester
-      ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} → ${selectedOffering.courseCode} ${selectedOffering.courseName}`
-      : selectedSemester
-        ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} (All Program Records)`
-        : `${selectedProgram.name} (All Program Records)`
+      ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name}${selectedDepartment ? ` → ${selectedDepartment.name}` : ""} → ${selectedOffering.courseCode} ${selectedOffering.courseName}`
+      : selectedSemester && selectedDepartment
+        ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} → ${selectedDepartment.name}`
+        : selectedSemester
+          ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} (All Program Records)`
+          : `${selectedProgram.name} (All Program Records)`
     : "Select a Degree Program";
 
   return (
@@ -1006,6 +1103,7 @@ export default function AdminAcademicHubPage() {
             renderTermBadge={renderTermBadge}
             selectedProgram={selectedProgram}
             selectedSemester={selectedSemester}
+            selectedDepartment={selectedDepartment}
             selectedOffering={selectedOffering}
             programSearch={programSearch}
             setProgramSearch={setProgramSearch}
@@ -1357,18 +1455,119 @@ export default function AdminAcademicHubPage() {
                     )}
                   </section>
 
-                  {/* STEP 3: Select Course Assignment (5 per page + Full Screen) */}
+                  {/* STEP 3: Select Department inside selected Program (5 per page) */}
                   <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
-                          3. Select Course
+                          3. Select Department
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Choose a department in {selectedProgram.name} to view its courses for{" "}
                           {selectedSemester
-                            ? ` — ${selectedSemester.academicYearName || ""} · ${selectedSemester.name}`
+                            ? `${selectedSemester.academicYearName || ""} · ${selectedSemester.name}`
+                            : "the selected term"}
+                        </p>
+                      </div>
+                      <Link
+                        href="/admin/departments"
+                        className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 text-xs font-semibold shrink-0"
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        Manage Departments
+                      </Link>
+                    </div>
+
+                    {pagedDepartments.items.length === 0 ? (
+                      <div className="py-8 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 space-y-2">
+                        <Building2 className="w-7 h-7 text-slate-300 mx-auto" />
+                        <p className="text-xs font-semibold text-slate-700">
+                          No departments created inside {selectedProgram.code} yet.
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Create a department under{" "}
+                          <Link href="/admin/departments" className="underline font-semibold text-blue-600">
+                            Departments
+                          </Link>{" "}
+                          for {selectedProgram.name} before assigning courses.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                          {pagedDepartments.items.map((dept) => {
+                            const isSelected = dept.id === selectedDepartmentId;
+                            const deptCourseCount = courseCountByDepartment.get(dept.id) || 0;
+                            return (
+                              <button
+                                key={dept.id}
+                                type="button"
+                                onClick={() => handleSelectDepartment(dept.id)}
+                                className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
+                                    : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                                      isSelected
+                                        ? "bg-blue-600 text-white"
+                                        : "bg-slate-100 text-slate-700"
+                                    }`}
+                                  >
+                                    {dept.code}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                      dept.isActive
+                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                        : "bg-slate-100 text-slate-600 border border-slate-200"
+                                    }`}
+                                  >
+                                    {dept.isActive ? "Active" : "Inactive"}
+                                  </span>
+                                </div>
+                                <p className="text-sm font-bold text-slate-900 mt-1.5">
+                                  {dept.name}
+                                </p>
+                                <p className="text-[11px] text-slate-500 mt-1">
+                                  {deptCourseCount}{" "}
+                                  {deptCourseCount === 1 ? "Assigned Course" : "Assigned Courses"}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <ListPagination
+                          currentPage={pagedDepartments.currentPage}
+                          totalPages={pagedDepartments.totalPages}
+                          totalItems={pagedDepartments.totalItems}
+                          startIndex={pagedDepartments.startIndex}
+                          endIndex={pagedDepartments.endIndex}
+                          onPageChange={setDepartmentPage}
+                        />
+                      </>
+                    )}
+                  </section>
+
+                  {/* STEP 4: Select Course Assignment (5 per page + Full Screen) */}
+                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                          4. Select Course
+                          {selectedDepartment ? ` — ${selectedDepartment.name}` : ""}
+                          {selectedSemester
+                            ? ` (${selectedSemester.academicYearName || ""} · ${selectedSemester.name})`
                             : ""}
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Courses assigned in {selectedProgram.name} for the selected year and semester
+                          {selectedDepartment
+                            ? `Courses assigned in ${selectedDepartment.name} (${selectedProgram.code}) for the selected year and semester`
+                            : `Select a department in ${selectedProgram.name} to view its courses`}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1380,7 +1579,7 @@ export default function AdminAcademicHubPage() {
                         <Button
                           type="button"
                           onClick={openAssignCourseModal}
-                          disabled={semesters.length === 0 || courses.length === 0}
+                          disabled={semesters.length === 0 || !selectedDepartment}
                           className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-8 rounded-lg shadow-xs gap-1.5"
                         >
                           <Plus className="w-3.5 h-3.5" />
@@ -1535,14 +1734,14 @@ export default function AdminAcademicHubPage() {
                     )}
                   </section>
 
-                  {/* STEP 4: Scoped Students, Faculty & Bulk CSV Import (5 per page + Full Screen) */}
+                  {/* STEP 5: Scoped Students, Faculty & Bulk CSV Import (5 per page + Full Screen) */}
                   <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-5">
                     <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span className="font-semibold text-slate-700">
-                            4. Showing Students &amp; Faculty for:
+                            5. Showing Students &amp; Faculty for:
                           </span>
                           <span className="font-semibold text-blue-700">{scopeBreadcrumb}</span>
                         </div>
@@ -1609,7 +1808,7 @@ export default function AdminAcademicHubPage() {
                             variant="outline"
                             onClick={() =>
                               selectedProgramId &&
-                              fetchScopedRecords(selectedProgramId, selectedOfferingId)
+                              fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId)
                             }
                             className="h-7 text-xs bg-white border-red-200 text-red-700"
                           >
@@ -1637,6 +1836,7 @@ export default function AdminAcademicHubPage() {
                             <StudentScopeBadges
                               program={selectedProgram}
                               semester={selectedSemester}
+                              department={selectedDepartment}
                               offering={selectedOffering}
                             />
                           </div>
@@ -2132,6 +2332,8 @@ export default function AdminAcademicHubPage() {
               : courses
           }
           programs={programs}
+          departments={departments}
+          selectedDepartmentId={selectedDepartmentId}
           academicYears={academicYears}
           semesters={semesters}
           instructors={allInstructors}
@@ -2154,8 +2356,9 @@ export default function AdminAcademicHubPage() {
           open={showEnrollModal}
           offering={selectedOffering}
           availableStudents={availableStudentsToEnroll}
-          selectedStudentId={selectedEnrollStudentId}
-          setSelectedStudentId={setSelectedEnrollStudentId}
+          unassignedStudentUsers={unassignedStudentUsers}
+          selectedStudentKey={selectedEnrollStudentKey}
+          setSelectedStudentKey={setSelectedEnrollStudentKey}
           submitting={submitting}
           onClose={() => setShowEnrollModal(false)}
           onSubmit={handleEnrollStudent}

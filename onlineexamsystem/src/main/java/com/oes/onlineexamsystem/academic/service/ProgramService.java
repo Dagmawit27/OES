@@ -73,7 +73,12 @@ public class ProgramService {
         @CacheEvict(value = "departmentById", allEntries = true),
         @CacheEvict(value = "courses", allEntries = true),
         @CacheEvict(value = "coursesByScope", allEntries = true),
-        @CacheEvict(value = "courseById", allEntries = true)
+        @CacheEvict(value = "courseById", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
     })
     public ProgramDto updateProgram(Long id, ProgramDto dto) {
         Program program = programRepository.findById(id)

@@ -7,6 +7,9 @@ import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.DuplicateResourceException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import com.oes.onlineexamsystem.common.exception.UnauthorizedException;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +44,7 @@ public class CourseOfferingService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "courseOfferings", key = "'all'")
     public List<CourseOfferingDto> getAllOfferings() {
         return courseOfferingRepository.findAll().stream()
                 .map(this::mapOfferingWithCount)
@@ -48,6 +52,7 @@ public class CourseOfferingService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "courseOfferingById", key = "#id")
     public CourseOfferingDto getOfferingById(Long id) {
         CourseOffering offering = courseOfferingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));
@@ -55,6 +60,7 @@ public class CourseOfferingService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "courseOfferingsBySemester", key = "#semesterId")
     public List<CourseOfferingDto> getOfferingsBySemester(Long semesterId) {
         return courseOfferingRepository.findBySemesterId(semesterId).stream()
                 .map(this::mapOfferingWithCount)
@@ -62,16 +68,30 @@ public class CourseOfferingService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(
+        value = "courseOfferingsByScope",
+        key = "(#programId ?: 'all') + '_' + (#semesterId ?: 'all') + '_all'"
+    )
     public List<CourseOfferingDto> getScopedOfferings(Long programId, Long semesterId) {
+        return getScopedOfferings(programId, semesterId, null);
+    }
+
+    @Transactional(readOnly = true)
+    @Cacheable(
+        value = "courseOfferingsByScope",
+        key = "(#programId ?: 'all') + '_' + (#semesterId ?: 'all') + '_' + (#departmentId ?: 'all')"
+    )
+    public List<CourseOfferingDto> getScopedOfferings(Long programId, Long semesterId, Long departmentId) {
         if (programId != null && !programRepository.existsById(programId)) {
             throw new ResourceNotFoundException("Program", "id", programId);
         }
-        return courseOfferingRepository.findScopedOfferings(programId, semesterId).stream()
+        return courseOfferingRepository.findScopedOfferings(programId, semesterId, departmentId).stream()
                 .map(this::mapOfferingWithCount)
                 .toList();
     }
 
     @Transactional
+    @Cacheable(value = "courseOfferingsByInstructor", key = "#userId")
     public List<CourseOfferingDto> getOfferingsByInstructorUserId(Long userId) {
         Instructor instructor = instructorRepository.findByUserId(userId).orElse(null);
         if (instructor == null) {
@@ -116,6 +136,13 @@ public class CourseOfferingService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true)
+    })
     public CourseOfferingDto createOffering(CourseOfferingDto dto) {
         String normalizedSection = dto.getSection().trim().toUpperCase();
         if (courseOfferingRepository.existsByCourseIdAndSemesterIdAndSection(
@@ -151,6 +178,14 @@ public class CourseOfferingService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", key = "#id"),
+        @CacheEvict(value = "instructorsByScope", allEntries = true)
+    })
     public CourseOfferingDto updateOffering(Long id, CourseOfferingDto dto) {
         CourseOffering offering = courseOfferingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));
@@ -193,6 +228,13 @@ public class CourseOfferingService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", key = "#id")
+    })
     public CourseOfferingDto toggleOfferingStatus(Long id, Boolean isActive) {
         CourseOffering offering = courseOfferingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));
@@ -202,6 +244,13 @@ public class CourseOfferingService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", key = "#id")
+    })
     public void deactivateOffering(Long id) {
         CourseOffering offering = courseOfferingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));

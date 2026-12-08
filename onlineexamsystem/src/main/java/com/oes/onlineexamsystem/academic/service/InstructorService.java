@@ -14,6 +14,9 @@ import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import com.oes.onlineexamsystem.user.entity.RoleName;
 import com.oes.onlineexamsystem.user.entity.User;
 import com.oes.onlineexamsystem.user.repository.UserRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +47,7 @@ public class InstructorService {
     }
 
     @Transactional
+    @Cacheable(value = "instructors", key = "'all'")
     public List<InstructorDto> getAllInstructors() {
         syncInstructorsFromUsers();
         return instructorRepository.findAll().stream()
@@ -52,6 +56,10 @@ public class InstructorService {
     }
 
     @Transactional
+    @Cacheable(
+        value = "instructorsByScope",
+        key = "(#programId ?: 'all') + '_' + (#departmentId ?: 'all') + '_' + (#courseOfferingId ?: 'all')"
+    )
     public List<InstructorDto> getScopedInstructors(Long programId, Long departmentId, Long courseOfferingId) {
         syncInstructorsFromUsers();
         if (courseOfferingId != null) {
@@ -68,7 +76,7 @@ public class InstructorService {
             Map<Long, Instructor> scoped = new LinkedHashMap<>();
             instructorRepository.findByDepartmentProgramId(programId)
                     .forEach(ins -> scoped.put(ins.getId(), ins));
-            courseOfferingRepository.findScopedOfferings(programId, null).stream()
+            courseOfferingRepository.findScopedOfferings(programId, null, null).stream()
                     .map(CourseOffering::getInstructor)
                     .filter(ins -> ins != null)
                     .forEach(ins -> scoped.put(ins.getId(), ins));
@@ -87,6 +95,7 @@ public class InstructorService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "instructorByUserId", key = "#userId")
     public InstructorDto getInstructorByUserId(Long userId) {
         Instructor instructor = instructorRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Instructor", "userId", userId));
@@ -124,6 +133,11 @@ public class InstructorService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "instructors", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "instructorByUserId", key = "#dto.userId")
+    })
     public InstructorDto createInstructor(InstructorDto dto) {
         if (instructorRepository.existsByEmployeeIdIgnoreCase(dto.getEmployeeId().trim())) {
             throw new DuplicateResourceException("Instructor", "employeeId", dto.getEmployeeId());

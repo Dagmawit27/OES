@@ -7,6 +7,9 @@ import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import com.oes.onlineexamsystem.question.dto.QuestionCategoryDto;
 import com.oes.onlineexamsystem.question.entity.QuestionCategory;
 import com.oes.onlineexamsystem.question.repository.QuestionCategoryRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +28,7 @@ public class QuestionCategoryService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "questionCategories", key = "'all'")
     public List<QuestionCategoryDto> getAllCategories() {
         return categoryRepository.findAll().stream()
                 .map(QuestionCategoryDto::fromEntity)
@@ -32,6 +36,7 @@ public class QuestionCategoryService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "questionCategoriesByCourse", key = "#courseId")
     public List<QuestionCategoryDto> getCategoriesByCourse(Long courseId) {
         return categoryRepository.findByCourseId(courseId).stream()
                 .map(QuestionCategoryDto::fromEntity)
@@ -39,6 +44,7 @@ public class QuestionCategoryService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "questionCategoryById", key = "#id")
     public QuestionCategoryDto getCategoryById(Long id) {
         QuestionCategory cat = categoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("QuestionCategory", "id", id));
@@ -46,6 +52,10 @@ public class QuestionCategoryService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "questionCategories", allEntries = true),
+        @CacheEvict(value = "questionCategoriesByCourse", allEntries = true)
+    })
     public QuestionCategoryDto createCategory(QuestionCategoryDto dto) {
         if (categoryRepository.existsByCodeIgnoreCase(dto.getCode().trim())) {
             throw new DuplicateResourceException("QuestionCategory", "code", dto.getCode());
@@ -69,6 +79,11 @@ public class QuestionCategoryService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "questionCategories", allEntries = true),
+        @CacheEvict(value = "questionCategoriesByCourse", allEntries = true),
+        @CacheEvict(value = "questionCategoryById", key = "#id")
+    })
     public void deactivateCategory(Long id) {
         QuestionCategory category = categoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("QuestionCategory", "id", id));

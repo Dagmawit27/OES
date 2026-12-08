@@ -104,7 +104,15 @@ public class CourseService {
     @Caching(evict = {
         @CacheEvict(value = "courses", allEntries = true),
         @CacheEvict(value = "coursesByScope", allEntries = true),
-        @CacheEvict(value = "courseById", key = "#id")
+        @CacheEvict(value = "courseById", key = "#id"),
+        @CacheEvict(value = "questionCategories", allEntries = true),
+        @CacheEvict(value = "questionCategoriesByCourse", allEntries = true),
+        @CacheEvict(value = "questionCategoryById", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
     })
     public CourseDto updateCourse(Long id, CourseDto dto) {
         Course course = courseRepository.findById(id)

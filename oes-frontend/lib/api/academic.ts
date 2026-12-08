@@ -112,10 +112,15 @@ export const academicApi = {
   },
 
   // Course Assignments
-  async getCourseOfferings(semesterId?: number, programId?: number): Promise<ApiResponse<CourseOffering[]>> {
+  async getCourseOfferings(
+    semesterId?: number,
+    programId?: number,
+    departmentId?: number
+  ): Promise<ApiResponse<CourseOffering[]>> {
     const params: Record<string, number> = {};
     if (semesterId !== undefined) params.semesterId = semesterId;
     if (programId !== undefined) params.programId = programId;
+    if (departmentId !== undefined) params.departmentId = departmentId;
     const response = await apiClient.get<ApiResponse<CourseOffering[]>>("/course-offerings", {
       params,
     });

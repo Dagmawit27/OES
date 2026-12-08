@@ -14,6 +14,7 @@ import {
   Student,
   Instructor,
 } from "@/types/academic";
+import { User } from "@/types/auth";
 import { Edit2, ExternalLink, UserPlus, X } from "lucide-react";
 
 export interface ProgramFormState {
@@ -460,6 +461,8 @@ interface AssignmentModalProps {
   setForm: React.Dispatch<React.SetStateAction<AssignmentFormState>>;
   courses: Course[];
   programs: Program[];
+  departments?: Department[];
+  selectedDepartmentId?: number | null;
   academicYears: AcademicYear[];
   semesters: Semester[];
   instructors: Instructor[];
@@ -475,6 +478,8 @@ export function AssignmentModal({
   setForm,
   courses,
   programs,
+  departments = [],
+  selectedDepartmentId,
   academicYears,
   semesters,
   instructors,
@@ -490,9 +495,25 @@ export function AssignmentModal({
   const selectableSemesters = modalSemesters.length > 0 ? modalSemesters : semesters;
 
   const selectedModalProgram = programs.find((p) => String(p.id) === form.programId);
-  const scopedCourses = selectedModalProgram
-    ? courses.filter((c) => c.programId === selectedModalProgram.id)
-    : courses;
+  const selectedDeptObj = selectedDepartmentId
+    ? departments.find((d) => d.id === selectedDepartmentId && d.programId === selectedModalProgram?.id) || null
+    : null;
+
+  const scopedCourses = selectedDeptObj
+    ? courses.filter((c) => c.departmentId === selectedDeptObj.id)
+    : selectedModalProgram
+      ? courses.filter((c) => c.programId === selectedModalProgram.id)
+      : courses;
+
+  const programDeptIds = new Set(
+    departments.filter((d) => d.programId === selectedModalProgram?.id).map((d) => d.id)
+  );
+  const scopedInstructors = selectedDeptObj
+    ? instructors.filter((ins) => ins.departmentId === selectedDeptObj.id)
+    : selectedModalProgram && programDeptIds.size > 0
+      ? instructors.filter((ins) => programDeptIds.has(ins.departmentId))
+      : instructors;
+  const selectableInstructors = scopedInstructors.length > 0 ? scopedInstructors : instructors;
 
   return (
     <ModalBackdrop maxWidth="max-w-lg">
@@ -518,12 +539,17 @@ export function AssignmentModal({
           </div>
           {scopedCourses.length === 0 ? (
             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              No courses exist yet for departments in{" "}
-              <strong>{selectedModalProgram?.name || "this program"}</strong>. Open{" "}
+              No courses exist yet for{" "}
+              <strong>
+                {selectedDeptObj
+                  ? `${selectedDeptObj.name} (${selectedDeptObj.code})`
+                  : selectedModalProgram?.name || "this program"}
+              </strong>
+              . Open{" "}
               <Link href="/admin/courses" className="underline font-semibold">
                 Manage Catalog
               </Link>{" "}
-              to add courses inside a department of this program first.
+              to add courses inside this department first.
             </div>
           ) : (
             <select
@@ -660,10 +686,10 @@ export function AssignmentModal({
             className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             required
           >
-            {instructors.length === 0 ? (
+            {selectableInstructors.length === 0 ? (
               <option value="">No faculty instructors registered</option>
             ) : (
-              instructors.map((ins) => (
+              selectableInstructors.map((ins) => (
                 <option key={ins.id} value={ins.id}>
                   {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
                 </option>
@@ -824,8 +850,9 @@ export function EnrollStudentModal({
   open,
   offering,
   availableStudents,
-  selectedStudentId,
-  setSelectedStudentId,
+  unassignedStudentUsers,
+  selectedStudentKey,
+  setSelectedStudentKey,
   submitting,
   onClose,
   onSubmit,
@@ -833,13 +860,16 @@ export function EnrollStudentModal({
   open: boolean;
   offering: CourseOffering | null;
   availableStudents: Student[];
-  selectedStudentId: number;
-  setSelectedStudentId: (id: number) => void;
+  unassignedStudentUsers: User[];
+  selectedStudentKey: string;
+  setSelectedStudentKey: (key: string) => void;
   submitting: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
   if (!open || !offering) return null;
+
+  const totalEligible = availableStudents.length + unassignedStudentUsers.length;
 
   return (
     <ModalBackdrop>
@@ -851,24 +881,38 @@ export function EnrollStudentModal({
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
           <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-            Select Eligible Student ({availableStudents.length} available)
+            Select Eligible Student ({totalEligible} available)
           </label>
-          {availableStudents.length === 0 ? (
+          {totalEligible === 0 ? (
             <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
-              All students in this Degree Program are already enrolled in this Course Assignment, or no students exist in this program yet.
+              No eligible students found. Add a student account in User Management or check that
+              students are not already enrolled or assigned to another program.
             </div>
           ) : (
             <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(Number(e.target.value))}
+              value={selectedStudentKey}
+              onChange={(e) => setSelectedStudentKey(e.target.value)}
               className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             >
-              {availableStudents.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.registrationNumber} — {st.userFullName} (Year {st.yearOfStudy})
-                </option>
-              ))}
+              {availableStudents.length > 0 && (
+                <optgroup label="Registered in This Program">
+                  {availableStudents.map((st) => (
+                    <option key={`student:${st.id}`} value={`student:${st.id}`}>
+                      {st.registrationNumber} — {st.userFullName} (Year {st.yearOfStudy})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {unassignedStudentUsers.length > 0 && (
+                <optgroup label="User Management Accounts (Will Register to Program)">
+                  {unassignedStudentUsers.map((u) => (
+                    <option key={`user:${u.id}`} value={`user:${u.id}`}>
+                      {u.firstName} {u.lastName} ({u.email})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           )}
         </div>
@@ -878,7 +922,7 @@ export function EnrollStudentModal({
           </Button>
           <Button
             type="submit"
-            disabled={submitting || availableStudents.length === 0}
+            disabled={submitting || totalEligible === 0 || !selectedStudentKey}
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5"
           >
             <UserPlus className="w-4 h-4" />

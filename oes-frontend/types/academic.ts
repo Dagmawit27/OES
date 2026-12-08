@@ -64,6 +64,8 @@ export interface CourseOffering {
   programId?: number | null;
   programName?: string | null;
   programCode?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
   studentYearLevel?: number | null;
   instructorId: number;
   instructorName: string;

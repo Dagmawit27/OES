@@ -1,16 +1,18 @@
 "use client";
 
 import React from "react";
-import { CourseOffering, Program, Semester } from "@/types/academic";
-import { BookOpen, Calendar, GraduationCap } from "lucide-react";
+import { CourseOffering, Department, Program, Semester } from "@/types/academic";
+import { BookOpen, Building2, Calendar, GraduationCap } from "lucide-react";
 
 export function StudentScopeBadges({
   program,
   semester,
+  department,
   offering,
 }: {
   program: Program | null;
   semester: Semester | null;
+  department?: Department | null;
   offering: CourseOffering | null;
 }) {
   if (!program) return null;
@@ -32,6 +34,14 @@ export function StudentScopeBadges({
           {semester
             ? `${semester.academicYearName ? `${semester.academicYearName} · ` : ""}${semester.name}`
             : "None Selected"}
+        </span>
+      </span>
+
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-50 text-slate-700 border border-slate-200">
+        <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+        <span className="text-slate-500 font-semibold">Department:</span>
+        <span className="font-semibold text-slate-900">
+          {department ? `${department.code} — ${department.name}` : "None Selected"}
         </span>
       </span>
 

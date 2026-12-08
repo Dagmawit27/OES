@@ -2,9 +2,13 @@ package com.oes.onlineexamsystem.config;
 
 import com.oes.onlineexamsystem.academic.dto.AcademicYearDto;
 import com.oes.onlineexamsystem.academic.dto.CourseDto;
+import com.oes.onlineexamsystem.academic.dto.CourseOfferingDto;
 import com.oes.onlineexamsystem.academic.dto.DepartmentDto;
+import com.oes.onlineexamsystem.academic.dto.InstructorDto;
 import com.oes.onlineexamsystem.academic.dto.ProgramDto;
 import com.oes.onlineexamsystem.academic.dto.SemesterDto;
+import com.oes.onlineexamsystem.question.dto.QuestionCategoryDto;
+import com.oes.onlineexamsystem.schedule.dto.ExamRoomDto;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
@@ -42,6 +46,11 @@ public class RedisCacheConfig {
         registerDtoCaches(cacheConfigs, baseConfig, objectMapper, ProgramDto.class, "programById", "programs");
         registerDtoCaches(cacheConfigs, baseConfig, objectMapper, DepartmentDto.class, "departmentById", "departments", "departmentsByProgram");
         registerDtoCaches(cacheConfigs, baseConfig, objectMapper, CourseDto.class, "courseById", "courses", "coursesByScope");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, InstructorDto.class, "instructorByUserId", "instructors", "instructorsByScope");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, CourseOfferingDto.class,
+                "courseOfferingById", "courseOfferings", "courseOfferingsByScope", "courseOfferingsBySemester", "courseOfferingsByInstructor");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, ExamRoomDto.class, "examRoomById", "examRooms");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, QuestionCategoryDto.class, "questionCategoryById", "questionCategories", "questionCategoriesByCourse");
         registerListCaches(cacheConfigs, baseConfig, objectMapper, AcademicYearDto.class, "academicYears");
         registerListCaches(cacheConfigs, baseConfig, objectMapper, SemesterDto.class, "semesters", "semestersByAcademicYear");
 

@@ -6,6 +6,9 @@ import com.oes.onlineexamsystem.schedule.dto.CreateRoomRequest;
 import com.oes.onlineexamsystem.schedule.dto.ExamRoomDto;
 import com.oes.onlineexamsystem.schedule.entity.ExamRoom;
 import com.oes.onlineexamsystem.schedule.repository.ExamRoomRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +24,7 @@ public class ExamRoomService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "examRooms", key = "'active'")
     public List<ExamRoomDto> getActiveRooms() {
         return roomRepository.findByIsActiveTrueOrderByNameAsc().stream()
                 .map(ExamRoomDto::fromEntity)
@@ -28,6 +32,7 @@ public class ExamRoomService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "examRooms", key = "'all'")
     public List<ExamRoomDto> getAllRooms() {
         return roomRepository.findAll().stream()
                 .map(ExamRoomDto::fromEntity)
@@ -35,6 +40,7 @@ public class ExamRoomService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "examRoomById", key = "#id")
     public ExamRoomDto getRoomById(Long id) {
         ExamRoom room = roomRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Exam Room", "id", id));
@@ -42,6 +48,10 @@ public class ExamRoomService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examRooms", allEntries = true),
+        @CacheEvict(value = "examRoomById", allEntries = true)
+    })
     public ExamRoomDto createRoom(CreateRoomRequest request) {
         if (roomRepository.existsByNameIgnoreCase(request.getName().trim())) {
             throw new BusinessRuleException("A room with name '" + request.getName().trim() + "' already exists.");
@@ -59,6 +69,10 @@ public class ExamRoomService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examRooms", allEntries = true),
+        @CacheEvict(value = "examRoomById", key = "#id")
+    })
     public void deactivateRoom(Long id) {
         ExamRoom room = roomRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Exam Room", "id", id));

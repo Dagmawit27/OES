@@ -33,6 +33,9 @@ public class CourseOfferingDto {
     private String programName;
     private String programCode;
 
+    private Long departmentId;
+    private String departmentName;
+
     private Integer studentYearLevel;
 
     @NotNull(message = "Instructor ID is required")
@@ -52,6 +55,7 @@ public class CourseOfferingDto {
         var semester = co.getSemester();
         var academicYear = semester != null ? semester.getAcademicYear() : null;
         var program = co.getProgram();
+        var department = co.getCourse() != null ? co.getCourse().getDepartment() : null;
 
         return CourseOfferingDto.builder()
                 .id(co.getId())
@@ -65,6 +69,8 @@ public class CourseOfferingDto {
                 .programId(program != null ? program.getId() : null)
                 .programName(program != null ? program.getName() : null)
                 .programCode(program != null ? program.getCode() : null)
+                .departmentId(department != null ? department.getId() : null)
+                .departmentName(department != null ? department.getName() : null)
                 .studentYearLevel(co.getStudentYearLevel())
                 .instructorId(co.getInstructor().getId())
                 .instructorName(co.getInstructor().getUser().getFullName())

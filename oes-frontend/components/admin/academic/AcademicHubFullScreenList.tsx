@@ -1,7 +1,15 @@
 "use client";
 
 import React from "react";
-import { Program, Semester, CourseOffering, Enrollment, Student, Instructor } from "@/types/academic";
+import {
+  CourseOffering,
+  Department,
+  Enrollment,
+  Instructor,
+  Program,
+  Semester,
+  Student,
+} from "@/types/academic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +51,7 @@ interface AcademicHubFullScreenListProps {
   // Scope Context
   selectedProgram: Program | null;
   selectedSemester: Semester | null;
+  selectedDepartment?: Department | null;
   selectedOffering: CourseOffering | null;
 
   // Data & Search
@@ -95,6 +104,7 @@ export function AcademicHubFullScreenList({
   renderTermBadge,
   selectedProgram,
   selectedSemester,
+  selectedDepartment = null,
   selectedOffering,
   programSearch,
   setProgramSearch,
@@ -520,6 +530,7 @@ export function AcademicHubFullScreenList({
                 <StudentScopeBadges
                   program={selectedProgram}
                   semester={selectedSemester}
+                  department={selectedDepartment}
                   offering={selectedOffering}
                 />
               </div>

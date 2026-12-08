@@ -27,9 +27,11 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
                        WHERE e.courseOffering = co AND e.student.program.id = :programId
                    )))
               AND (:semesterId IS NULL OR co.semester.id = :semesterId)
+              AND (:departmentId IS NULL OR co.course.department.id = :departmentId)
             """)
     List<CourseOffering> findScopedOfferings(
             @Param("programId") Long programId,
-            @Param("semesterId") Long semesterId
+            @Param("semesterId") Long semesterId,
+            @Param("departmentId") Long departmentId
     );
 }

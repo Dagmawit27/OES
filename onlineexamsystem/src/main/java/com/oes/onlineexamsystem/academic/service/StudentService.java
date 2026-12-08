@@ -19,6 +19,8 @@ import com.oes.onlineexamsystem.user.entity.RoleName;
 import com.oes.onlineexamsystem.user.entity.User;
 import com.oes.onlineexamsystem.user.repository.RoleRepository;
 import com.oes.onlineexamsystem.user.repository.UserRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,17 +91,15 @@ public class StudentService {
         }
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<StudentDto> getAllStudents() {
-        syncStudentsFromUsers();
         return studentRepository.findAll().stream()
                 .map(StudentDto::fromEntity)
                 .toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<StudentDto> getStudentsByProgram(Long programId) {
-        syncStudentsFromUsers();
         if (!programRepository.existsById(programId)) {
             throw new ResourceNotFoundException("Program", "id", programId);
         }
@@ -166,6 +166,13 @@ public class StudentService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
     public BulkImportResultDto importStudentsFromCsv(MultipartFile file, Long scopedProgramId, Long courseOfferingId) {
         if (file == null || file.isEmpty()) {
             throw new BusinessRuleException("Please upload a valid, non-empty CSV file");
