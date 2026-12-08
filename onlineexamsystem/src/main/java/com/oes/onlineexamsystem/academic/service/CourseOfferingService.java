@@ -26,6 +26,7 @@ public class CourseOfferingService {
     private final ProgramRepository programRepository;
     private final EnrollmentRepository enrollmentRepository;
     private final InstructorService instructorService;
+    private final EnrollmentService enrollmentService;
 
     public CourseOfferingService(CourseOfferingRepository courseOfferingRepository,
                                  CourseRepository courseRepository,
@@ -33,7 +34,8 @@ public class CourseOfferingService {
                                  InstructorRepository instructorRepository,
                                  ProgramRepository programRepository,
                                  EnrollmentRepository enrollmentRepository,
-                                 InstructorService instructorService) {
+                                 InstructorService instructorService,
+                                 EnrollmentService enrollmentService) {
         this.courseOfferingRepository = courseOfferingRepository;
         this.courseRepository = courseRepository;
         this.semesterRepository = semesterRepository;
@@ -41,6 +43,7 @@ public class CourseOfferingService {
         this.programRepository = programRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.instructorService = instructorService;
+        this.enrollmentService = enrollmentService;
     }
 
     @Transactional(readOnly = true)
@@ -174,7 +177,9 @@ public class CourseOfferingService {
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .build();
 
-        return mapOfferingWithCount(courseOfferingRepository.save(offering));
+        CourseOffering saved = courseOfferingRepository.save(offering);
+        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        return mapOfferingWithCount(saved);
     }
 
     @Transactional
@@ -224,7 +229,9 @@ public class CourseOfferingService {
             offering.setIsActive(dto.getIsActive());
         }
 
-        return mapOfferingWithCount(courseOfferingRepository.save(offering));
+        CourseOffering saved = courseOfferingRepository.save(offering);
+        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        return mapOfferingWithCount(saved);
     }
 
     @Transactional
@@ -240,7 +247,9 @@ public class CourseOfferingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));
         boolean targetStatus = isActive != null ? isActive : !Boolean.TRUE.equals(offering.getIsActive());
         offering.setIsActive(targetStatus);
-        return mapOfferingWithCount(courseOfferingRepository.save(offering));
+        CourseOffering saved = courseOfferingRepository.save(offering);
+        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        return mapOfferingWithCount(saved);
     }
 
     @Transactional

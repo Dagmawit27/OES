@@ -7,6 +7,8 @@ import com.oes.onlineexamsystem.auth.dto.UserProfileResponse;
 import com.oes.onlineexamsystem.auth.entity.RefreshToken;
 import com.oes.onlineexamsystem.auth.repository.RefreshTokenRepository;
 import com.oes.onlineexamsystem.auth.security.JwtTokenProvider;
+import com.oes.onlineexamsystem.auth.security.TokenBlacklistService;
+import com.oes.onlineexamsystem.auth.security.UserAuthCacheService;
 import com.oes.onlineexamsystem.auth.security.UserPrincipal;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -39,6 +41,8 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtTokenProvider tokenProvider;
     private final PasswordEncoder passwordEncoder;
+    private final TokenBlacklistService tokenBlacklistService;
+    private final UserAuthCacheService userAuthCacheService;
 
     @Value("${app.jwt.cookie-secure:false}")
     private boolean cookieSecure;
@@ -47,12 +51,16 @@ public class AuthService {
                        UserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        JwtTokenProvider tokenProvider,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       TokenBlacklistService tokenBlacklistService,
+                       UserAuthCacheService userAuthCacheService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.tokenProvider = tokenProvider;
         this.passwordEncoder = passwordEncoder;
+        this.tokenBlacklistService = tokenBlacklistService;
+        this.userAuthCacheService = userAuthCacheService;
     }
 
     @Transactional
@@ -177,6 +185,12 @@ public class AuthService {
             });
         }
 
+        String accessToken = extractAccessToken(request);
+        if (StringUtils.hasText(accessToken) && tokenProvider.validateToken(accessToken)) {
+            long remainingMs = tokenProvider.getRemainingExpirationMs(accessToken);
+            tokenBlacklistService.blacklistToken(accessToken, remainingMs);
+        }
+
         if (response != null) {
             clearCookie(response, "access_token");
             clearCookie(response, "refresh_token");
@@ -228,8 +242,28 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
 
-        // Invalidate all active tokens upon password change
+        // Invalidate all active tokens and auth cache upon password change
         refreshTokenRepository.revokeAllTokensByUserId(user.getId());
+        userAuthCacheService.evictUserAuth(user.getId(), user.getEmail());
+        tokenBlacklistService.revokeUserTokensIssuedBeforeNow(user.getId(), tokenProvider.getAccessTokenExpirationMs());
+    }
+
+    private String extractAccessToken(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String bearerToken = request.getHeader("Authorization");
+        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
+            return bearerToken.substring(7);
+        }
+        if (request.getCookies() != null) {
+            for (Cookie cookie : request.getCookies()) {
+                if ("access_token".equals(cookie.getName()) && StringUtils.hasText(cookie.getValue())) {
+                    return cookie.getValue();
+                }
+            }
+        }
+        return null;
     }
 
     private void setTokenCookie(HttpServletResponse response, String name, String value, int maxAgeSeconds) {

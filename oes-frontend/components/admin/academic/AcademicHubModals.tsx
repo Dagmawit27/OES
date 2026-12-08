@@ -60,6 +60,13 @@ export interface InstructorFormState {
   specialization: string;
 }
 
+export interface StudentCohortFormState {
+  departmentId: number | "";
+  academicYearId: number | "";
+  yearOfStudy: number;
+  registrationNumber: string;
+}
+
 function ModalBackdrop({
   children,
   maxWidth = "max-w-md",
@@ -257,11 +264,28 @@ export function YearSemesterModal({
 }: YearSemesterModalProps) {
   if (!open) return null;
 
+  const selectedAcademicYear = academicYears.find(
+    (ay) => ay.id === semesterForm.academicYearId
+  );
+  const semesterMinStart =
+    selectedAcademicYear && minFutureDate
+      ? selectedAcademicYear.startDate > minFutureDate
+        ? selectedAcademicYear.startDate
+        : minFutureDate
+      : selectedAcademicYear?.startDate || minFutureDate || undefined;
+  const semesterMaxEnd = selectedAcademicYear?.endDate || undefined;
+  const semesterMinEnd =
+    semesterForm.startDate && semesterMinStart
+      ? semesterForm.startDate > semesterMinStart
+        ? semesterForm.startDate
+        : semesterMinStart
+      : semesterForm.startDate || semesterMinStart;
+
   return (
     <ModalBackdrop>
       <ModalHeader
         title="Add Year & Semester"
-        subtitle="Only future Academic Years & Semesters can be scheduled. Active Term status is determined by date."
+        subtitle="Semesters must fit within their selected Academic Year. Active Term status follows today's calendar date."
         onClose={onClose}
       />
 
@@ -307,7 +331,7 @@ export function YearSemesterModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-                Start Date (Future Only)
+                Start Date
               </label>
               <Input
                 type="date"
@@ -333,7 +357,7 @@ export function YearSemesterModal({
             </div>
           </div>
           <p className="text-[11px] text-slate-500 bg-blue-50/70 border border-blue-200/70 rounded-lg px-3 py-2">
-            Start date must be in the future. The system automatically marks a year as active when the current date falls within its range.
+            Start date must be today or later. The system automatically marks a year as active when the current date falls within its range.
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
@@ -408,12 +432,13 @@ export function YearSemesterModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-                Start Date (Future Only)
+                Start Date
               </label>
               <Input
                 type="date"
                 required
-                min={minFutureDate || undefined}
+                min={semesterMinStart}
+                max={semesterMaxEnd}
                 value={semesterForm.startDate}
                 onChange={(e) => setSemesterForm({ ...semesterForm, startDate: e.target.value })}
                 className="bg-white border-slate-300"
@@ -426,7 +451,8 @@ export function YearSemesterModal({
               <Input
                 type="date"
                 required
-                min={semesterForm.startDate || minFutureDate || undefined}
+                min={semesterMinEnd}
+                max={semesterMaxEnd}
                 value={semesterForm.endDate}
                 onChange={(e) => setSemesterForm({ ...semesterForm, endDate: e.target.value })}
                 className="bg-white border-slate-300"
@@ -434,7 +460,9 @@ export function YearSemesterModal({
             </div>
           </div>
           <p className="text-[11px] text-slate-500 bg-blue-50/70 border border-blue-200/70 rounded-lg px-3 py-2">
-            Start date must be in the future. Active Term status is checked automatically against today&apos;s date.
+            {selectedAcademicYear
+              ? `Semester must fall inside ${selectedAcademicYear.name} (${selectedAcademicYear.startDate} to ${selectedAcademicYear.endDate}) without overlapping existing terms.`
+              : "Start date must be today or later. Active Term status is checked automatically against today's date."}
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
@@ -849,33 +877,58 @@ export function AssignmentDetailsModal({
 export function EnrollStudentModal({
   open,
   offering,
+  program,
+  departments = [],
+  academicYears = [],
   availableStudents,
   unassignedStudentUsers,
   selectedStudentKey,
   setSelectedStudentKey,
+  cohortForm,
+  setCohortForm,
   submitting,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   offering: CourseOffering | null;
+  program?: Program | null;
+  departments?: Department[];
+  academicYears?: AcademicYear[];
   availableStudents: Student[];
   unassignedStudentUsers: User[];
   selectedStudentKey: string;
   setSelectedStudentKey: (key: string) => void;
+  cohortForm?: StudentCohortFormState;
+  setCohortForm?: React.Dispatch<React.SetStateAction<StudentCohortFormState>>;
   submitting: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
-  if (!open || !offering) return null;
+  if (!open) return null;
 
-  const totalEligible = availableStudents.length + unassignedStudentUsers.length;
+  const isRegisteringNewCohortStudent = selectedStudentKey.startsWith("user:");
+  const scopedDepts = program
+    ? departments.filter((d) => d.programId === program.id)
+    : departments;
+  const totalEligible =
+    (offering ? availableStudents.length : 0) + unassignedStudentUsers.length;
 
   return (
-    <ModalBackdrop>
+    <ModalBackdrop maxWidth="max-w-lg">
       <ModalHeader
-        title="Enroll Student in Course Assignment"
-        subtitle={`${offering.courseCode} — ${offering.courseName} (Section ${offering.section})`}
+        title={
+          isRegisteringNewCohortStudent
+            ? "Register Student to Department Cohort"
+            : "Enroll Student in Course Assignment"
+        }
+        subtitle={
+          offering
+            ? `${offering.courseCode} — ${offering.courseName} (Section ${offering.section})`
+            : program
+              ? `${program.code} — ${program.name} · Department & Academic Year Cohort`
+              : "Assign student cohort"
+        }
         onClose={onClose}
       />
       <form onSubmit={onSubmit} className="space-y-4">
@@ -891,21 +944,32 @@ export function EnrollStudentModal({
           ) : (
             <select
               value={selectedStudentKey}
-              onChange={(e) => setSelectedStudentKey(e.target.value)}
+              onChange={(e) => {
+                const nextKey = e.target.value;
+                setSelectedStudentKey(nextKey);
+                if (nextKey.startsWith("user:") && setCohortForm) {
+                  const uid = Number(nextKey.slice(5));
+                  setCohortForm((prev) => ({
+                    ...prev,
+                    registrationNumber: `STU-${String(uid).padStart(4, "0")}`,
+                  }));
+                }
+              }}
               className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             >
-              {availableStudents.length > 0 && (
+              {offering && availableStudents.length > 0 && (
                 <optgroup label="Registered in This Program">
                   {availableStudents.map((st) => (
                     <option key={`student:${st.id}`} value={`student:${st.id}`}>
-                      {st.registrationNumber} — {st.userFullName} (Year {st.yearOfStudy})
+                      {st.registrationNumber} — {st.userFullName} (
+                      {st.departmentCode || st.programCode || "Program"} · Year {st.yearOfStudy})
                     </option>
                   ))}
                 </optgroup>
               )}
               {unassignedStudentUsers.length > 0 && (
-                <optgroup label="User Management Accounts (Will Register to Program)">
+                <optgroup label="User Management Accounts (Assign Department, Academic Year & Year Level)">
                   {unassignedStudentUsers.map((u) => (
                     <option key={`user:${u.id}`} value={`user:${u.id}`}>
                       {u.firstName} {u.lastName} ({u.email})
@@ -916,6 +980,109 @@ export function EnrollStudentModal({
             </select>
           )}
         </div>
+
+        {isRegisteringNewCohortStudent && cohortForm && setCohortForm && (
+          <div className="space-y-3 rounded-xl border border-blue-200/80 bg-blue-50/50 p-3.5">
+            <p className="text-[11px] font-semibold text-blue-800">
+              Cohort Auto-Enrollment: students registered here automatically receive all active
+              courses in the selected Department, Academic Year, and Student Year Level.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
+                  Department
+                </label>
+                <select
+                  value={cohortForm.departmentId}
+                  onChange={(e) =>
+                    setCohortForm({
+                      ...cohortForm,
+                      departmentId: e.target.value ? Number(e.target.value) : "",
+                    })
+                  }
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                >
+                  <option value="">Select Department</option>
+                  {scopedDepts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
+                  Calendar Academic Year
+                </label>
+                <select
+                  value={cohortForm.academicYearId}
+                  onChange={(e) =>
+                    setCohortForm({
+                      ...cohortForm,
+                      academicYearId: e.target.value ? Number(e.target.value) : "",
+                    })
+                  }
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                >
+                  <option value="">Select Academic Year</option>
+                  {academicYears.map((ay) => (
+                    <option key={ay.id} value={ay.id}>
+                      {ay.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
+                  Student Year Level
+                </label>
+                <select
+                  value={cohortForm.yearOfStudy}
+                  onChange={(e) =>
+                    setCohortForm({
+                      ...cohortForm,
+                      yearOfStudy: Number(e.target.value),
+                    })
+                  }
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                >
+                  {[1, 2, 3, 4, 5].map((yr) => (
+                    <option key={yr} value={yr}>
+                      Year {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
+                  Registration Number
+                </label>
+                <Input
+                  value={cohortForm.registrationNumber}
+                  onChange={(e) =>
+                    setCohortForm({
+                      ...cohortForm,
+                      registrationNumber: e.target.value.toUpperCase(),
+                    })
+                  }
+                  placeholder="STU-0001"
+                  className="bg-white border-slate-300 font-mono uppercase"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
@@ -926,7 +1093,11 @@ export function EnrollStudentModal({
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5"
           >
             <UserPlus className="w-4 h-4" />
-            {submitting ? "Enrolling..." : "Enroll Student"}
+            {submitting
+              ? "Saving..."
+              : isRegisteringNewCohortStudent
+                ? "Register & Auto-Enroll"
+                : "Enroll Student"}
           </Button>
         </div>
       </form>

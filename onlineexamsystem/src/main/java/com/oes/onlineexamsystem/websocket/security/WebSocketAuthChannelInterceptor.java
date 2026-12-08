@@ -2,6 +2,7 @@ package com.oes.onlineexamsystem.websocket.security;
 
 import com.oes.onlineexamsystem.auth.security.CustomUserDetailsService;
 import com.oes.onlineexamsystem.auth.security.JwtTokenProvider;
+import com.oes.onlineexamsystem.auth.security.TokenBlacklistService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;
@@ -27,11 +28,14 @@ public class WebSocketAuthChannelInterceptor implements ChannelInterceptor {
 
     private final JwtTokenProvider tokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final TokenBlacklistService tokenBlacklistService;
 
     public WebSocketAuthChannelInterceptor(JwtTokenProvider tokenProvider,
-                                           CustomUserDetailsService userDetailsService) {
+                                           CustomUserDetailsService userDetailsService,
+                                           TokenBlacklistService tokenBlacklistService) {
         this.tokenProvider = tokenProvider;
         this.userDetailsService = userDetailsService;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @Override
@@ -58,8 +62,12 @@ public class WebSocketAuthChannelInterceptor implements ChannelInterceptor {
             throw new AccessDeniedException("Authentication token required for WebSocket connection");
         }
 
-        if (!tokenProvider.validateToken(token)) {
-            log.warn("STOMP CONNECT rejected: Invalid or expired JWT token");
+        if (!tokenProvider.validateToken(token)
+                || tokenBlacklistService.isTokenRevoked(
+                        token,
+                        tokenProvider.getUserIdFromToken(token),
+                        tokenProvider.getIssuedAtFromToken(token))) {
+            log.warn("STOMP CONNECT rejected: Invalid, revoked, or expired JWT token");
             throw new AccessDeniedException("Invalid or expired authentication token");
         }
 

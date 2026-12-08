@@ -15,6 +15,8 @@ import com.oes.onlineexamsystem.question.repository.QuestionRepository;
 import com.oes.onlineexamsystem.user.entity.User;
 import com.oes.onlineexamsystem.user.repository.UserRepository;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -192,6 +194,10 @@ public class QuestionService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", allEntries = true),
+        @CacheEvict(value = "examPaperByExamId", allEntries = true)
+    })
     public QuestionDto updateQuestion(Long id, UpdateQuestionRequest request, Long userId, boolean isAdmin) {
         Question question = questionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Question", "id", id));
@@ -250,6 +256,10 @@ public class QuestionService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", allEntries = true),
+        @CacheEvict(value = "examPaperByExamId", allEntries = true)
+    })
     public void deleteQuestion(Long id, Long userId, boolean isAdmin) {
         Question question = questionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Question", "id", id));

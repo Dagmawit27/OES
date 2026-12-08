@@ -1,36 +1,25 @@
 package com.oes.onlineexamsystem.auth.security;
 
-import com.oes.onlineexamsystem.user.entity.User;
-import com.oes.onlineexamsystem.user.repository.UserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
 
-    private final UserRepository userRepository;
+    private final UserAuthCacheService userAuthCacheService;
 
-    public CustomUserDetailsService(UserRepository userRepository) {
-        this.userRepository = userRepository;
+    public CustomUserDetailsService(UserAuthCacheService userAuthCacheService) {
+        this.userAuthCacheService = userAuthCacheService;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + email));
-
-        return UserPrincipal.create(user);
+        return userAuthCacheService.getByEmail(email).toUserPrincipal();
     }
 
-    @Transactional(readOnly = true)
     public UserDetails loadUserById(Long id) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found with id: " + id));
-
-        return UserPrincipal.create(user);
+        return userAuthCacheService.getById(id).toUserPrincipal();
     }
 }

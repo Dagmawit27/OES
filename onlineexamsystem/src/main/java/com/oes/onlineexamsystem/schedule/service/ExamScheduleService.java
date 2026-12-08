@@ -6,6 +6,7 @@ import com.oes.onlineexamsystem.academic.entity.EnrollmentStatus;
 import com.oes.onlineexamsystem.academic.entity.Student;
 import com.oes.onlineexamsystem.academic.repository.EnrollmentRepository;
 import com.oes.onlineexamsystem.academic.repository.StudentRepository;
+import com.oes.onlineexamsystem.academic.service.AcademicYearService;
 import com.oes.onlineexamsystem.common.dto.PagedResponse;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -52,6 +53,7 @@ public class ExamScheduleService {
     private final NotificationService notificationService;
     private final PasscodeSecurityService passcodeSecurityService;
     private final ExamAttemptRepository attemptRepository;
+    private final AcademicYearService academicYearService;
 
     private static final List<ScheduleStatus> ACTIVE_STATUSES = List.of(
             ScheduleStatus.SCHEDULED, ScheduleStatus.ONGOING, ScheduleStatus.RESCHEDULED
@@ -67,7 +69,8 @@ public class ExamScheduleService {
                                UserRepository userRepository,
                                NotificationService notificationService,
                                PasscodeSecurityService passcodeSecurityService,
-                               ExamAttemptRepository attemptRepository) {
+                               ExamAttemptRepository attemptRepository,
+                               AcademicYearService academicYearService) {
         this.scheduleRepository = scheduleRepository;
         this.eligibilityRepository = eligibilityRepository;
         this.roomRepository = roomRepository;
@@ -79,6 +82,7 @@ public class ExamScheduleService {
         this.notificationService = notificationService;
         this.passcodeSecurityService = passcodeSecurityService;
         this.attemptRepository = attemptRepository;
+        this.academicYearService = academicYearService;
     }
 
     public static Instant calculateOfficialAttemptDeadline(Instant attemptStart, int durationMinutes, Instant scheduledCloseAt) {
@@ -183,6 +187,10 @@ public class ExamScheduleService {
                 examDate = LocalDate.now(collegeZone);
                 startTime = LocalTime.of(9, 0);
             }
+        }
+
+        if (examination.getCourseOffering() != null) {
+            academicYearService.validateSemesterAllowedForExam(examination.getCourseOffering().getSemester(), examDate);
         }
 
         ZonedDateTime startZoned = ZonedDateTime.of(examDate, startTime, collegeZone);
@@ -326,6 +334,10 @@ public class ExamScheduleService {
                 : schedule.getScheduledStartTime();
 
         if (examDate != null && startTime != null) {
+            if (schedule.getExamination() != null && schedule.getExamination().getCourseOffering() != null) {
+                academicYearService.validateSemesterAllowedForExam(
+                        schedule.getExamination().getCourseOffering().getSemester(), examDate);
+            }
             schedule.setExaminationDate(examDate);
             schedule.setScheduledStartTime(startTime);
             Instant startInstant = ZonedDateTime.of(examDate, startTime, collegeZone).toInstant();

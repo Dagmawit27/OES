@@ -54,6 +54,7 @@ public class ExamExecutionService {
     private final NotificationService notificationService;
     private final ExamMonitoringService monitoringService;
     private final PasscodeSecurityService passcodeSecurityService;
+    private final ExamPaperCacheService examPaperCacheService;
 
     public ExamExecutionService(ExamAttemptRepository attemptRepository,
                                 StudentAnswerRepository answerRepository,
@@ -67,7 +68,8 @@ public class ExamExecutionService {
                                 GradingAndResultService gradingAndResultService,
                                 NotificationService notificationService,
                                 ExamMonitoringService monitoringService,
-                                PasscodeSecurityService passcodeSecurityService) {
+                                PasscodeSecurityService passcodeSecurityService,
+                                ExamPaperCacheService examPaperCacheService) {
         this.attemptRepository = attemptRepository;
         this.answerRepository = answerRepository;
         this.answerOptionRepository = answerOptionRepository;
@@ -81,6 +83,7 @@ public class ExamExecutionService {
         this.notificationService = notificationService;
         this.monitoringService = monitoringService;
         this.passcodeSecurityService = passcodeSecurityService;
+        this.examPaperCacheService = examPaperCacheService;
     }
 
     /**
@@ -580,30 +583,8 @@ public class ExamExecutionService {
     }
 
     private ExamExecutionPayloadDto buildExecutionPayload(ExamAttempt attempt, Examination exam, ExamSchedule schedule, Instant now) {
-        List<ExamQuestion> examQuestions = examQuestionRepository.findByExaminationIdOrderByQuestionOrderAsc(exam.getId());
-
-        List<ExamQuestionDeliveryDto> questionDtos = examQuestions.stream()
-                .map(eq -> {
-                    Question q = eq.getQuestion();
-                    List<QuestionOptionDeliveryDto> optionDtos = questionOptionRepository.findByQuestionIdOrderByOptionOrderAsc(q.getId()).stream()
-                            .map(opt -> QuestionOptionDeliveryDto.builder()
-                                    .id(opt.getId())
-                                    .optionOrder(opt.getOptionOrder())
-                                    .optionText(opt.getOptionText())
-                                    .build())
-                            .toList();
-
-                    return ExamQuestionDeliveryDto.builder()
-                            .examQuestionId(eq.getId())
-                            .questionId(q.getId())
-                            .questionOrder(eq.getQuestionOrder())
-                            .marks(eq.getMarks())
-                            .questionText(q.getQuestionText())
-                            .questionType(q.getQuestionType())
-                            .options(optionDtos)
-                            .build();
-                })
-                .toList();
+        CachedExamPaperDto examPaper = examPaperCacheService.getExamPaper(exam.getId());
+        List<ExamQuestionDeliveryDto> questionDtos = examPaper.getQuestions();
 
         List<StudentAnswerDto> savedAnswers = answerRepository.findByAttemptId(attempt.getId()).stream()
                 .map(StudentAnswerDto::fromEntity)
@@ -642,7 +623,7 @@ public class ExamExecutionService {
 
     private ExamSubmissionResultDto buildSubmissionResult(ExamAttempt attempt, String message) {
         long answeredCount = answerRepository.countByAttemptId(attempt.getId());
-        long totalQuestions = examQuestionRepository.countByExaminationId(attempt.getExamination().getId());
+        int totalQuestions = examPaperCacheService.getExamPaper(attempt.getExamination().getId()).getTotalQuestions();
 
         return ExamSubmissionResultDto.builder()
                 .attemptId(attempt.getId())
@@ -651,7 +632,7 @@ public class ExamExecutionService {
                 .startedAt(attempt.getStartedAt())
                 .submittedAt(attempt.getSubmittedAt())
                 .status(attempt.getStatus())
-                .totalQuestions((int) totalQuestions)
+                .totalQuestions(totalQuestions)
                 .answeredQuestions((int) answeredCount)
                 .message(message)
                 .build();

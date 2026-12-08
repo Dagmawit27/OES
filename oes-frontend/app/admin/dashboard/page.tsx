@@ -249,29 +249,7 @@ export default function AdminDashboardPage() {
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
       <div className="space-y-6">
-        {/* Welcome Banner */}
-        <div className="bg-gradient-to-r from-blue-50 via-sky-50 to-indigo-50/60 border border-blue-200/90 rounded-2xl p-6 shadow-xs">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
-                  <GraduationCap className="w-6 h-6" />
-                </div>
-                Welcome back, {user ? `${user.firstName} ${user.lastName}` : "Administrator"}
-              </h1>
-              <p className="text-slate-600 text-sm mt-1">
-                College Online Examination System — Live Database Administrative Command Center
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link href="/admin/users">
-                <Button size="sm" className="bg-blue-600 hover:bg-blue-500 text-white gap-1.5 shadow-sm">
-                  <UserPlus className="w-4 h-4" /> Add User
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
+        
 
         {/* 4 Stats Cards with Live Database Charts */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

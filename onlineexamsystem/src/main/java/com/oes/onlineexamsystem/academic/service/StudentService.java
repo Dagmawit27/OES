@@ -2,12 +2,16 @@ package com.oes.onlineexamsystem.academic.service;
 
 import com.oes.onlineexamsystem.academic.dto.BulkImportResultDto;
 import com.oes.onlineexamsystem.academic.dto.StudentDto;
+import com.oes.onlineexamsystem.academic.entity.AcademicYear;
 import com.oes.onlineexamsystem.academic.entity.CourseOffering;
+import com.oes.onlineexamsystem.academic.entity.Department;
 import com.oes.onlineexamsystem.academic.entity.Enrollment;
 import com.oes.onlineexamsystem.academic.entity.EnrollmentStatus;
 import com.oes.onlineexamsystem.academic.entity.Program;
 import com.oes.onlineexamsystem.academic.entity.Student;
+import com.oes.onlineexamsystem.academic.repository.AcademicYearRepository;
 import com.oes.onlineexamsystem.academic.repository.CourseOfferingRepository;
+import com.oes.onlineexamsystem.academic.repository.DepartmentRepository;
 import com.oes.onlineexamsystem.academic.repository.EnrollmentRepository;
 import com.oes.onlineexamsystem.academic.repository.ProgramRepository;
 import com.oes.onlineexamsystem.academic.repository.StudentRepository;
@@ -44,6 +48,9 @@ public class StudentService {
     private final PasswordEncoder passwordEncoder;
     private final CourseOfferingRepository courseOfferingRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final DepartmentRepository departmentRepository;
+    private final AcademicYearRepository academicYearRepository;
+    private final EnrollmentService enrollmentService;
 
     public StudentService(StudentRepository studentRepository,
                           UserRepository userRepository,
@@ -51,7 +58,10 @@ public class StudentService {
                           RoleRepository roleRepository,
                           PasswordEncoder passwordEncoder,
                           CourseOfferingRepository courseOfferingRepository,
-                          EnrollmentRepository enrollmentRepository) {
+                          EnrollmentRepository enrollmentRepository,
+                          DepartmentRepository departmentRepository,
+                          AcademicYearRepository academicYearRepository,
+                          EnrollmentService enrollmentService) {
         this.studentRepository = studentRepository;
         this.userRepository = userRepository;
         this.programRepository = programRepository;
@@ -59,6 +69,9 @@ public class StudentService {
         this.passwordEncoder = passwordEncoder;
         this.courseOfferingRepository = courseOfferingRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.departmentRepository = departmentRepository;
+        this.academicYearRepository = academicYearRepository;
+        this.enrollmentService = enrollmentService;
     }
 
     @Transactional
@@ -108,6 +121,16 @@ public class StudentService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<StudentDto> getScopedStudents(Long programId, Long departmentId, Long academicYearId, Integer yearOfStudy) {
+        if (programId != null && !programRepository.existsById(programId)) {
+            throw new ResourceNotFoundException("Program", "id", programId);
+        }
+        return studentRepository.findScopedStudents(programId, departmentId, academicYearId, yearOfStudy).stream()
+                .map(StudentDto::fromEntity)
+                .toList();
+    }
+
     @Transactional
     public StudentDto getStudentByUserId(Long userId) {
         Student student = studentRepository.findByUserId(userId)
@@ -136,6 +159,13 @@ public class StudentService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
     public StudentDto createStudent(StudentDto dto) {
         if (studentRepository.existsByRegistrationNumberIgnoreCase(dto.getRegistrationNumber().trim())) {
             throw new DuplicateResourceException("Student", "registrationNumber", dto.getRegistrationNumber());
@@ -147,22 +177,50 @@ public class StudentService {
         User user = userRepository.findById(dto.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", dto.getUserId()));
 
-        Program program = programRepository.findById(dto.getProgramId())
-                .orElseThrow(() -> new ResourceNotFoundException("Program", "id", dto.getProgramId()));
+        Department department = null;
+        if (dto.getDepartmentId() != null) {
+            department = departmentRepository.findById(dto.getDepartmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", dto.getDepartmentId()));
+        }
+
+        Program program;
+        if (dto.getProgramId() != null) {
+            program = programRepository.findById(dto.getProgramId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Program", "id", dto.getProgramId()));
+            if (department != null && department.getProgram() != null
+                    && !department.getProgram().getId().equals(program.getId())) {
+                throw new BusinessRuleException("Selected department '" + department.getName()
+                        + "' does not belong to program '" + program.getName() + "'.");
+            }
+        } else if (department != null && department.getProgram() != null) {
+            program = department.getProgram();
+        } else {
+            throw new BusinessRuleException("Program ID or Department ID is required");
+        }
+
+        AcademicYear academicYear = null;
+        if (dto.getAcademicYearId() != null) {
+            academicYear = academicYearRepository.findById(dto.getAcademicYearId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AcademicYear", "id", dto.getAcademicYearId()));
+        }
 
         Student student = Student.builder()
                 .user(user)
                 .program(program)
+                .department(department)
+                .academicYear(academicYear)
                 .registrationNumber(dto.getRegistrationNumber().trim().toUpperCase())
                 .yearOfStudy(dto.getYearOfStudy() != null ? dto.getYearOfStudy() : 1)
                 .build();
 
-        return StudentDto.fromEntity(studentRepository.save(student));
+        Student savedStudent = studentRepository.save(student);
+        enrollmentService.autoEnrollStudentInCohortOfferings(savedStudent);
+        return StudentDto.fromEntity(savedStudent);
     }
 
     @Transactional
     public BulkImportResultDto importStudentsFromCsv(MultipartFile file) {
-        return importStudentsFromCsv(file, null, null);
+        return importStudentsFromCsv(file, null, null, null, null, null);
     }
 
     @Transactional
@@ -174,6 +232,23 @@ public class StudentService {
         @CacheEvict(value = "courseOfferingById", allEntries = true)
     })
     public BulkImportResultDto importStudentsFromCsv(MultipartFile file, Long scopedProgramId, Long courseOfferingId) {
+        return importStudentsFromCsv(file, scopedProgramId, null, null, null, courseOfferingId);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
+    public BulkImportResultDto importStudentsFromCsv(MultipartFile file,
+                                                     Long scopedProgramId,
+                                                     Long scopedDepartmentId,
+                                                     Long scopedAcademicYearId,
+                                                     Integer defaultYearOfStudy,
+                                                     Long courseOfferingId) {
         if (file == null || file.isEmpty()) {
             throw new BusinessRuleException("Please upload a valid, non-empty CSV file");
         }
@@ -182,6 +257,22 @@ public class StudentService {
         if (scopedProgramId != null) {
             scopedProgram = programRepository.findById(scopedProgramId)
                     .orElseThrow(() -> new ResourceNotFoundException("Program", "id", scopedProgramId));
+        }
+
+        Department scopedDepartment = null;
+        if (scopedDepartmentId != null) {
+            scopedDepartment = departmentRepository.findById(scopedDepartmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", scopedDepartmentId));
+            if (scopedProgram != null && scopedDepartment.getProgram() != null
+                    && !scopedDepartment.getProgram().getId().equals(scopedProgram.getId())) {
+                throw new BusinessRuleException("Selected department does not belong to the scoped degree program");
+            }
+        }
+
+        AcademicYear scopedAcademicYear = null;
+        if (scopedAcademicYearId != null) {
+            scopedAcademicYear = academicYearRepository.findById(scopedAcademicYearId)
+                    .orElseThrow(() -> new ResourceNotFoundException("AcademicYear", "id", scopedAcademicYearId));
         }
 
         CourseOffering scopedOffering = null;
@@ -247,14 +338,16 @@ public class StudentService {
                 String lastName = tokens[2].trim();
                 String email = tokens[3].trim().toLowerCase();
                 String programCode = tokens[4].trim().toUpperCase();
-                int yearOfStudy = 1;
+                int yearOfStudy = defaultYearOfStudy != null ? defaultYearOfStudy : 1;
                 if (tokens.length > 5 && !tokens[5].trim().isEmpty()) {
                     try {
                         yearOfStudy = Integer.parseInt(tokens[5].trim());
                     } catch (NumberFormatException ignored) {
-                        yearOfStudy = 1;
+                        yearOfStudy = defaultYearOfStudy != null ? defaultYearOfStudy : 1;
                     }
                 }
+                String csvDeptCode = tokens.length > 6 ? tokens[6].trim().toUpperCase() : "";
+                String csvAcademicYearName = tokens.length > 7 ? tokens[7].trim() : "";
 
                 if (regNumber.isEmpty() || firstName.isEmpty() || lastName.isEmpty() || email.isEmpty() || programCode.isEmpty()) {
                     failed++;
@@ -303,6 +396,50 @@ public class StudentService {
                     continue;
                 }
 
+                Department rowDepartment = scopedDepartment;
+                if (!csvDeptCode.isEmpty()) {
+                    var deptOpt = departmentRepository.findByCodeIgnoreCase(csvDeptCode);
+                    if (deptOpt.isEmpty()) {
+                        failed++;
+                        errors.add(new BulkImportResultDto.ImportErrorDetail(
+                                lineNumber, regNumber,
+                                "Department with code '" + csvDeptCode + "' does not exist"
+                        ));
+                        continue;
+                    }
+                    rowDepartment = deptOpt.get();
+                    if (rowDepartment.getProgram() != null && !rowDepartment.getProgram().getId().equals(programOpt.get().getId())) {
+                        failed++;
+                        errors.add(new BulkImportResultDto.ImportErrorDetail(
+                                lineNumber, regNumber,
+                                "Department '" + csvDeptCode + "' does not belong to program '" + programCode + "'"
+                        ));
+                        continue;
+                    }
+                    if (scopedDepartment != null && !rowDepartment.getId().equals(scopedDepartment.getId())) {
+                        failed++;
+                        errors.add(new BulkImportResultDto.ImportErrorDetail(
+                                lineNumber, regNumber,
+                                "Department '" + csvDeptCode + "' does not match selected department '" + scopedDepartment.getCode() + "'"
+                        ));
+                        continue;
+                    }
+                }
+
+                AcademicYear rowAcademicYear = scopedAcademicYear;
+                if (!csvAcademicYearName.isEmpty()) {
+                    var yearOpt = academicYearRepository.findByName(csvAcademicYearName);
+                    if (yearOpt.isEmpty()) {
+                        failed++;
+                        errors.add(new BulkImportResultDto.ImportErrorDetail(
+                                lineNumber, regNumber,
+                                "Academic Year '" + csvAcademicYearName + "' does not exist"
+                        ));
+                        continue;
+                    }
+                    rowAcademicYear = yearOpt.get();
+                }
+
                 // Check or create User
                 User user;
                 var userOpt = userRepository.findByEmailIgnoreCase(email);
@@ -334,11 +471,14 @@ public class StudentService {
                 Student student = Student.builder()
                         .user(user)
                         .program(programOpt.get())
+                        .department(rowDepartment)
+                        .academicYear(rowAcademicYear)
                         .registrationNumber(regNumber)
                         .yearOfStudy(yearOfStudy)
                         .build();
 
                 Student savedStudent = studentRepository.save(student);
+                enrollmentService.autoEnrollStudentInCohortOfferings(savedStudent);
                 if (scopedOffering != null
                         && !enrollmentRepository.existsByStudentIdAndCourseOfferingId(savedStudent.getId(), scopedOffering.getId())) {
                     if (activeEnrolled < scopedOffering.getMaxStudents()) {

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oes.onlineexamsystem.academic.entity.CourseOffering;
 import com.oes.onlineexamsystem.academic.repository.CourseOfferingRepository;
 import com.oes.onlineexamsystem.academic.repository.InstructorRepository;
+import com.oes.onlineexamsystem.academic.service.AcademicYearService;
 import com.oes.onlineexamsystem.common.dto.PagedResponse;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -26,6 +27,9 @@ import com.oes.onlineexamsystem.user.repository.UserRepository;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -46,6 +50,7 @@ public class ExaminationService {
     private final QuestionRepository questionRepository;
     private final UserRepository userRepository;
     private final InstructorRepository instructorRepository;
+    private final AcademicYearService academicYearService;
     private final ObjectMapper objectMapper;
 
     public ExaminationService(ExaminationRepository examinationRepository,
@@ -55,6 +60,7 @@ public class ExaminationService {
                               QuestionRepository questionRepository,
                               UserRepository userRepository,
                               InstructorRepository instructorRepository,
+                              AcademicYearService academicYearService,
                               ObjectMapper objectMapper) {
         this.examinationRepository = examinationRepository;
         this.examQuestionRepository = examQuestionRepository;
@@ -63,6 +69,7 @@ public class ExaminationService {
         this.questionRepository = questionRepository;
         this.userRepository = userRepository;
         this.instructorRepository = instructorRepository;
+        this.academicYearService = academicYearService;
         this.objectMapper = objectMapper;
     }
 
@@ -115,6 +122,7 @@ public class ExaminationService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "examinationById", key = "#id")
     public ExaminationDto getExaminationById(Long id) {
         Examination exam = examinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Examination", "id", id));
@@ -139,6 +147,8 @@ public class ExaminationService {
                 throw new UnauthorizedException("You are only permitted to create examinations for course assignments assigned to you.");
             }
         }
+
+        academicYearService.validateSemesterAllowedForExam(offering.getSemester(), null);
 
         if (examinationRepository.existsByCourseOfferingIdAndTitleIgnoreCase(offering.getId(), request.getTitle().trim())) {
             throw new BusinessRuleException("An examination with title '" + request.getTitle().trim() + "' already exists for this course assignment.");
@@ -171,6 +181,10 @@ public class ExaminationService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", key = "#id"),
+        @CacheEvict(value = "examPaperByExamId", key = "#id")
+    })
     public ExaminationDto updateExamination(Long id, UpdateExaminationRequest request, Long userId, boolean isAdmin) {
         Examination exam = examinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Examination", "id", id));
@@ -246,6 +260,10 @@ public class ExaminationService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", key = "#id"),
+        @CacheEvict(value = "examPaperByExamId", key = "#id")
+    })
     public ExaminationDto submitForApproval(Long id, Long userId, boolean isAdmin) {
         Examination exam = examinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Examination", "id", id));
@@ -268,6 +286,10 @@ public class ExaminationService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", key = "#id"),
+        @CacheEvict(value = "examPaperByExamId", key = "#id")
+    })
     public ExaminationDto reviewExamination(Long id, ReviewExaminationRequest request, Long reviewerId) {
         Examination exam = examinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Examination", "id", id));
@@ -321,6 +343,10 @@ public class ExaminationService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "examinationById", key = "#id"),
+        @CacheEvict(value = "examPaperByExamId", key = "#id")
+    })
     public void deleteExamination(Long id, Long userId, boolean isAdmin) {
         Examination exam = examinationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Examination", "id", id));

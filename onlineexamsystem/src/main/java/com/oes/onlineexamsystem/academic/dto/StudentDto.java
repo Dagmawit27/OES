@@ -21,11 +21,17 @@ public class StudentDto {
     private String userEmail;
     private String userFullName;
 
-    @NotNull(message = "Program ID is required")
     private Long programId;
 
     private String programName;
     private String programCode;
+
+    private Long departmentId;
+    private String departmentName;
+    private String departmentCode;
+
+    private Long academicYearId;
+    private String academicYearName;
 
     @NotBlank(message = "Registration number is required")
     private String registrationNumber;
@@ -41,6 +47,11 @@ public class StudentDto {
                 .programId(student.getProgram().getId())
                 .programName(student.getProgram().getName())
                 .programCode(student.getProgram().getCode())
+                .departmentId(student.getDepartment() != null ? student.getDepartment().getId() : null)
+                .departmentName(student.getDepartment() != null ? student.getDepartment().getName() : null)
+                .departmentCode(student.getDepartment() != null ? student.getDepartment().getCode() : null)
+                .academicYearId(student.getAcademicYear() != null ? student.getAcademicYear().getId() : null)
+                .academicYearName(student.getAcademicYear() != null ? student.getAcademicYear().getName() : null)
                 .registrationNumber(student.getRegistrationNumber())
                 .yearOfStudy(student.getYearOfStudy())
                 .build();

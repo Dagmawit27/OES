@@ -8,10 +8,12 @@ import com.oes.onlineexamsystem.execution.entity.ExamEventType;
 import com.oes.onlineexamsystem.execution.repository.AttemptPasscodeAttemptRepository;
 import com.oes.onlineexamsystem.schedule.entity.ExamSchedule;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -21,14 +23,18 @@ public class PasscodeSecurityService {
 
     private final PasswordEncoder passwordEncoder;
     private final AttemptPasscodeAttemptRepository passcodeAttemptRepository;
+    private final StringRedisTemplate redisTemplate;
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final int RATE_LIMIT_MINUTES = 5;
+    private static final String FAIL_KEY_PREFIX = "passcode:fail:";
 
     public PasscodeSecurityService(PasswordEncoder passwordEncoder,
-                                   AttemptPasscodeAttemptRepository passcodeAttemptRepository) {
+                                   AttemptPasscodeAttemptRepository passcodeAttemptRepository,
+                                   StringRedisTemplate redisTemplate) {
         this.passwordEncoder = passwordEncoder;
         this.passcodeAttemptRepository = passcodeAttemptRepository;
+        this.redisTemplate = redisTemplate;
     }
 
     /**
@@ -58,6 +64,23 @@ public class PasscodeSecurityService {
      */
     @Transactional(readOnly = true)
     public void checkRateLimit(ExamSchedule schedule, Student student) {
+        String key = buildRateLimitKey(schedule.getId(), student.getId());
+        try {
+            String rawCount = redisTemplate.opsForValue().get(key);
+            if (rawCount != null) {
+                long cachedFailures = Long.parseLong(rawCount);
+                if (cachedFailures >= MAX_FAILED_ATTEMPTS) {
+                    log.warn("Redis rate limit exceeded for student {} on schedule {}", student.getId(), schedule.getId());
+                    throw new BusinessRuleException("Too many incorrect passcode attempts. Access locked for 5 minutes. Please wait and try again.");
+                }
+                return;
+            }
+        } catch (BusinessRuleException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Redis passcode rate limit check failed, falling back to DB: {}", ex.getMessage());
+        }
+
         Instant cutoff = Instant.now().minus(RATE_LIMIT_MINUTES, ChronoUnit.MINUTES);
         long recentFailures = passcodeAttemptRepository.countRecentFailedAttempts(schedule.getId(), student.getId(), cutoff);
         if (recentFailures >= MAX_FAILED_ATTEMPTS) {
@@ -156,5 +179,28 @@ public class PasscodeSecurityService {
                 .ipAddress(ipAddress)
                 .build();
         passcodeAttemptRepository.save(record);
+
+        String key = buildRateLimitKey(schedule.getId(), student.getId());
+        try {
+            if (isSuccessful) {
+                redisTemplate.delete(key);
+            } else {
+                Long count = redisTemplate.opsForValue().increment(key);
+                if (count != null && count == 1L) {
+                    redisTemplate.expire(key, Duration.ofMinutes(RATE_LIMIT_MINUTES));
+                } else {
+                    Long ttl = redisTemplate.getExpire(key);
+                    if (ttl != null && ttl < 0) {
+                        redisTemplate.expire(key, Duration.ofMinutes(RATE_LIMIT_MINUTES));
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to update Redis passcode rate limit counter: {}", ex.getMessage());
+        }
+    }
+
+    private String buildRateLimitKey(Long scheduleId, Long studentId) {
+        return FAIL_KEY_PREFIX + scheduleId + ":" + studentId;
     }
 }

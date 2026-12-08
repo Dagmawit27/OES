@@ -7,6 +7,9 @@ import com.oes.onlineexamsystem.academic.dto.DepartmentDto;
 import com.oes.onlineexamsystem.academic.dto.InstructorDto;
 import com.oes.onlineexamsystem.academic.dto.ProgramDto;
 import com.oes.onlineexamsystem.academic.dto.SemesterDto;
+import com.oes.onlineexamsystem.auth.dto.CachedUserAuth;
+import com.oes.onlineexamsystem.examination.dto.ExaminationDto;
+import com.oes.onlineexamsystem.execution.dto.CachedExamPaperDto;
 import com.oes.onlineexamsystem.question.dto.QuestionCategoryDto;
 import com.oes.onlineexamsystem.schedule.dto.ExamRoomDto;
 import org.springframework.cache.CacheManager;
@@ -53,6 +56,18 @@ public class RedisCacheConfig {
         registerDtoCaches(cacheConfigs, baseConfig, objectMapper, QuestionCategoryDto.class, "questionCategoryById", "questionCategories", "questionCategoriesByCourse");
         registerListCaches(cacheConfigs, baseConfig, objectMapper, AcademicYearDto.class, "academicYears");
         registerListCaches(cacheConfigs, baseConfig, objectMapper, SemesterDto.class, "semesters", "semestersByAcademicYear");
+
+        // Published exam metadata and immutable exam delivery paper snapshots
+        JavaType examDtoType = objectMapper.constructType(ExaminationDto.class);
+        cacheConfigs.put("examinationById", jsonCacheConfig(baseConfig, objectMapper, examDtoType));
+        JavaType examPaperType = objectMapper.constructType(CachedExamPaperDto.class);
+        cacheConfigs.put("examPaperByExamId", jsonCacheConfig(baseConfig, objectMapper, examPaperType));
+
+        // Short-TTL (3 minutes) cache for authenticated user principals
+        RedisCacheConfiguration shortAuthConfig = baseConfig.entryTtl(Duration.ofMinutes(3));
+        JavaType userAuthType = objectMapper.constructType(CachedUserAuth.class);
+        cacheConfigs.put("userAuthById", jsonCacheConfig(shortAuthConfig, objectMapper, userAuthType));
+        cacheConfigs.put("userAuthByEmail", jsonCacheConfig(shortAuthConfig, objectMapper, userAuthType));
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(baseConfig)

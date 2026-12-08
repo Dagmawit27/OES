@@ -26,6 +26,10 @@ public class EnrollmentDto {
     private Integer studentYearOfStudy;
     private Long studentProgramId;
     private String studentProgramCode;
+    private Long studentDepartmentId;
+    private String studentDepartmentName;
+    private Long studentAcademicYearId;
+    private String studentAcademicYearName;
 
     @NotNull(message = "Course assignment ID is required")
     private Long courseOfferingId;
@@ -49,6 +53,10 @@ public class EnrollmentDto {
                 .studentYearOfStudy(enrollment.getStudent().getYearOfStudy())
                 .studentProgramId(enrollment.getStudent().getProgram() != null ? enrollment.getStudent().getProgram().getId() : null)
                 .studentProgramCode(enrollment.getStudent().getProgram() != null ? enrollment.getStudent().getProgram().getCode() : null)
+                .studentDepartmentId(enrollment.getStudent().getDepartment() != null ? enrollment.getStudent().getDepartment().getId() : null)
+                .studentDepartmentName(enrollment.getStudent().getDepartment() != null ? enrollment.getStudent().getDepartment().getName() : null)
+                .studentAcademicYearId(enrollment.getStudent().getAcademicYear() != null ? enrollment.getStudent().getAcademicYear().getId() : null)
+                .studentAcademicYearName(enrollment.getStudent().getAcademicYear() != null ? enrollment.getStudent().getAcademicYear().getName() : null)
                 .courseOfferingId(enrollment.getCourseOffering().getId())
                 .courseName(enrollment.getCourseOffering().getCourse().getName())
                 .courseCode(enrollment.getCourseOffering().getCourse().getCode())

@@ -189,6 +189,74 @@ public class EnrollmentService {
         @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
         @CacheEvict(value = "courseOfferingById", allEntries = true)
     })
+    public void autoEnrollStudentInCohortOfferings(Student student) {
+        if (student == null || student.getDepartment() == null || student.getAcademicYear() == null) {
+            return;
+        }
+        List<CourseOffering> matchingOfferings = courseOfferingRepository.findMatchingActiveOfferingsForCohort(
+                student.getDepartment().getId(),
+                student.getAcademicYear().getId(),
+                student.getYearOfStudy()
+        );
+        for (CourseOffering offering : matchingOfferings) {
+            enrollIfAbsentWithinCapacity(student, offering);
+        }
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", key = "#offering.id")
+    })
+    public void autoEnrollCohortStudentsInOffering(CourseOffering offering) {
+        if (offering == null || !Boolean.TRUE.equals(offering.getIsActive())) {
+            return;
+        }
+        if (offering.getCourse() == null || offering.getCourse().getDepartment() == null
+                || offering.getSemester() == null || offering.getSemester().getAcademicYear() == null) {
+            return;
+        }
+        Long departmentId = offering.getCourse().getDepartment().getId();
+        Long academicYearId = offering.getSemester().getAcademicYear().getId();
+        Integer offeringYearLevel = offering.getStudentYearLevel();
+
+        List<Student> cohortStudents = studentRepository.findByDepartmentIdAndAcademicYearId(departmentId, academicYearId);
+        for (Student student : cohortStudents) {
+            if (offeringYearLevel == null || offeringYearLevel.equals(student.getYearOfStudy())) {
+                enrollIfAbsentWithinCapacity(student, offering);
+            }
+        }
+    }
+
+    private void enrollIfAbsentWithinCapacity(Student student, CourseOffering offering) {
+        // Respect existing enrollments (including DROPPED single-course deactivations)
+        if (enrollmentRepository.existsByStudentIdAndCourseOfferingId(student.getId(), offering.getId())) {
+            return;
+        }
+        long activeCount = enrollmentRepository.countByCourseOfferingIdAndStatus(offering.getId(), EnrollmentStatus.ACTIVE);
+        if (activeCount >= offering.getMaxStudents()) {
+            return;
+        }
+        Enrollment enrollment = Enrollment.builder()
+                .student(student)
+                .courseOffering(offering)
+                .enrolledDate(LocalDate.now())
+                .status(EnrollmentStatus.ACTIVE)
+                .build();
+        enrollmentRepository.save(enrollment);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true)
+    })
     public void dropEnrollment(Long enrollmentId) {
         Enrollment enrollment = enrollmentRepository.findById(enrollmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Enrollment", "id", enrollmentId));

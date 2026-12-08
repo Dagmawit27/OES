@@ -1,6 +1,9 @@
 package com.oes.onlineexamsystem.user.service;
 
 import com.oes.onlineexamsystem.auth.repository.RefreshTokenRepository;
+import com.oes.onlineexamsystem.auth.security.JwtTokenProvider;
+import com.oes.onlineexamsystem.auth.security.TokenBlacklistService;
+import com.oes.onlineexamsystem.auth.security.UserAuthCacheService;
 import com.oes.onlineexamsystem.common.dto.PagedResponse;
 import com.oes.onlineexamsystem.common.exception.DuplicateResourceException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -34,15 +37,24 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final UserAuthCacheService userAuthCacheService;
+    private final TokenBlacklistService tokenBlacklistService;
+    private final JwtTokenProvider tokenProvider;
 
     public UserService(UserRepository userRepository,
                        RoleRepository roleRepository,
                        RefreshTokenRepository refreshTokenRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       UserAuthCacheService userAuthCacheService,
+                       TokenBlacklistService tokenBlacklistService,
+                       JwtTokenProvider tokenProvider) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
+        this.userAuthCacheService = userAuthCacheService;
+        this.tokenBlacklistService = tokenBlacklistService;
+        this.tokenProvider = tokenProvider;
     }
 
     @Transactional(readOnly = true)
@@ -149,6 +161,12 @@ public class UserService {
         }
 
         User updatedUser = userRepository.save(user);
+        userAuthCacheService.evictUserAuth(updatedUser.getId(), updatedUser.getEmail());
+        if (!Boolean.TRUE.equals(updatedUser.getIsActive())) {
+            tokenBlacklistService.revokeUserTokensIssuedBeforeNow(
+                    updatedUser.getId(),
+                    tokenProvider.getAccessTokenExpirationMs());
+        }
         return UserResponse.fromEntity(updatedUser);
     }
 
@@ -171,5 +189,7 @@ public class UserService {
         user.setIsActive(false);
         userRepository.save(user);
         refreshTokenRepository.revokeAllTokensByUserId(user.getId());
+        userAuthCacheService.evictUserAuth(user.getId(), user.getEmail());
+        tokenBlacklistService.revokeUserTokensIssuedBeforeNow(user.getId(), tokenProvider.getAccessTokenExpirationMs());
     }
 }

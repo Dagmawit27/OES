@@ -28,6 +28,7 @@ import {
   ProgramFormState,
   ProgramModal,
   SemesterFormState,
+  StudentCohortFormState,
   YearFormState,
   YearSemesterModal,
 } from "@/components/admin/academic/AcademicHubModals";
@@ -196,9 +197,19 @@ export default function AdminAcademicHubPage() {
     specialization: "General Faculty",
   });
 
+  const [studentCohortForm, setStudentCohortForm] = useState<StudentCohortFormState>({
+    departmentId: "",
+    academicYearId: "",
+    yearOfStudy: 1,
+    registrationNumber: "",
+  });
+
   // Bulk CSV Import State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [autoEnrollOnImport, setAutoEnrollOnImport] = useState(true);
+  const [importDepartmentId, setImportDepartmentId] = useState<number | "">("");
+  const [importAcademicYearId, setImportAcademicYearId] = useState<number | "">("");
+  const [importYearOfStudy, setImportYearOfStudy] = useState<number>(1);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<BulkImportResult | null>(null);
 
@@ -461,11 +472,7 @@ export default function AdminAcademicHubPage() {
         ]);
 
         setProgramStudents(studentsRes.data || []);
-        setCourseEnrollments(
-          enrollmentsRes?.data
-            ? enrollmentsRes.data.filter((e) => e.status === "ACTIVE")
-            : []
-        );
+        setCourseEnrollments(enrollmentsRes?.data || []);
         setScopedInstructors(instructorsRes.data || []);
       } catch (err) {
         console.error(err);
@@ -504,14 +511,22 @@ export default function AdminAcademicHubPage() {
 
   const displayedProgramStudents = useMemo(() => {
     const q = recordSearch.trim().toLowerCase();
-    if (!q) return programStudents;
-    return programStudents.filter(
-      (st) =>
+    return programStudents.filter((st) => {
+      if (selectedDepartmentId && st.departmentId && st.departmentId !== selectedDepartmentId) {
+        return false;
+      }
+      if (selectedSemester?.academicYearId && st.academicYearId && st.academicYearId !== selectedSemester.academicYearId) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         st.userFullName.toLowerCase().includes(q) ||
         st.registrationNumber.toLowerCase().includes(q) ||
-        st.userEmail.toLowerCase().includes(q)
-    );
-  }, [programStudents, recordSearch]);
+        st.userEmail.toLowerCase().includes(q) ||
+        (st.departmentName && st.departmentName.toLowerCase().includes(q))
+      );
+    });
+  }, [programStudents, selectedDepartmentId, selectedSemester, recordSearch]);
 
   const displayedInstructors = useMemo(() => {
     const q = recordSearch.trim().toLowerCase();
@@ -526,9 +541,19 @@ export default function AdminAcademicHubPage() {
   }, [scopedInstructors, recordSearch]);
 
   const availableStudentsToEnroll = useMemo(() => {
-    const enrolledStudentIds = new Set(courseEnrollments.map((e) => e.studentId));
-    return programStudents.filter((st) => !enrolledStudentIds.has(st.id));
+    const activeStudentIds = new Set(
+      courseEnrollments.filter((e) => e.status === "ACTIVE").map((e) => e.studentId)
+    );
+    return programStudents.filter((st) => !activeStudentIds.has(st.id));
   }, [programStudents, courseEnrollments]);
+
+  useEffect(() => {
+    setImportDepartmentId(selectedDepartmentId || selectedProgramDepartments[0]?.id || "");
+  }, [selectedDepartmentId, selectedProgramDepartments]);
+
+  useEffect(() => {
+    setImportAcademicYearId(selectedSemester?.academicYearId || academicYears[0]?.id || "");
+  }, [selectedSemester, academicYears]);
 
   const unassignedStudentUsers = useMemo(() => {
     const registeredUserIds = new Set(allRegisteredStudents.map((st) => st.userId));
@@ -703,11 +728,19 @@ export default function AdminAcademicHubPage() {
   };
 
   const openEnrollStudentModal = () => {
-    const defaultKey = availableStudentsToEnroll[0]
-      ? `student:${availableStudentsToEnroll[0].id}`
-      : unassignedStudentUsers[0]
-        ? `user:${unassignedStudentUsers[0].id}`
-        : "";
+    const defaultKey =
+      selectedOffering && availableStudentsToEnroll[0]
+        ? `student:${availableStudentsToEnroll[0].id}`
+        : unassignedStudentUsers[0]
+          ? `user:${unassignedStudentUsers[0].id}`
+          : "";
+    const defaultUid = unassignedStudentUsers[0]?.id;
+    setStudentCohortForm({
+      departmentId: selectedDepartmentId || selectedProgramDepartments[0]?.id || "",
+      academicYearId: selectedSemester?.academicYearId || academicYears[0]?.id || "",
+      yearOfStudy: selectedOffering?.studentYearLevel || 1,
+      registrationNumber: defaultUid ? `STU-${String(defaultUid).padStart(4, "0")}` : "",
+    });
     setSelectedEnrollStudentKey(defaultKey);
     setShowEnrollModal(true);
   };
@@ -912,31 +945,49 @@ export default function AdminAcademicHubPage() {
 
   const handleEnrollStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOffering || !selectedProgram || !selectedEnrollStudentKey) return;
+    if (!selectedProgram || !selectedEnrollStudentKey) return;
 
     try {
       setSubmitting(true);
       let targetStudentId: number;
 
       if (selectedEnrollStudentKey.startsWith("user:")) {
+        if (!studentCohortForm.departmentId || !studentCohortForm.academicYearId) {
+          toast.error("Please select both a Department and a Calendar Academic Year for this student");
+          setSubmitting(false);
+          return;
+        }
         const userId = Number(selectedEnrollStudentKey.slice(5));
         const studentRes = await academicApi.createStudent({
           userId,
           programId: selectedProgram.id,
-          registrationNumber: `STU-${String(userId).padStart(4, "0")}`,
-          yearOfStudy: selectedOffering.studentYearLevel || 1,
+          departmentId: Number(studentCohortForm.departmentId),
+          academicYearId: Number(studentCohortForm.academicYearId),
+          registrationNumber:
+            studentCohortForm.registrationNumber.trim() || `STU-${String(userId).padStart(4, "0")}`,
+          yearOfStudy: studentCohortForm.yearOfStudy || 1,
         });
         targetStudentId = studentRes.data.id;
+
+        if (selectedOffering) {
+          const existingRes = await academicApi.getOfferingEnrolledStudents(selectedOffering.id);
+          const alreadyInOffering = existingRes.data?.some((enr) => enr.studentId === targetStudentId);
+          if (!alreadyInOffering) {
+            await academicApi.enrollStudent(targetStudentId, selectedOffering.id);
+          }
+        }
+        toast.success("Student registered to department cohort and auto-enrolled in matching courses");
       } else {
+        if (!selectedOffering) return;
         targetStudentId = Number(selectedEnrollStudentKey.slice(8));
+        await academicApi.enrollStudent(targetStudentId, selectedOffering.id);
+        toast.success("Student enrolled in course assignment");
       }
 
-      await academicApi.enrollStudent(targetStudentId, selectedOffering.id);
-      toast.success("Student enrolled in course assignment");
       setShowEnrollModal(false);
       await Promise.all([
-        fetchProgramScopedOfferings(selectedProgram.id, selectedOffering.id),
-        fetchScopedRecords(selectedProgram.id, selectedOffering.id, selectedDepartmentId),
+        fetchProgramScopedOfferings(selectedProgram.id, selectedOffering?.id ?? null),
+        fetchScopedRecords(selectedProgram.id, selectedOffering?.id ?? null, selectedDepartmentId),
         academicApi
           .getAllStudents()
           .then((res) => setAllRegisteredStudents(res.data || []))
@@ -952,7 +1003,7 @@ export default function AdminAcademicHubPage() {
   const handleDropEnrollment = async (enrollment: Enrollment) => {
     try {
       await academicApi.dropEnrollment(enrollment.id);
-      toast.success(`Dropped ${enrollment.studentName} from ${enrollment.courseCode}`);
+      toast.success(`Deactivated ${enrollment.studentName} in ${enrollment.courseCode}`);
       if (selectedProgramId) {
         await Promise.all([
           fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
@@ -960,7 +1011,22 @@ export default function AdminAcademicHubPage() {
         ]);
       }
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to drop enrollment"));
+      toast.error(getApiErrorMessage(err, "Failed to deactivate enrollment"));
+    }
+  };
+
+  const handleReactivateEnrollment = async (enrollment: Enrollment) => {
+    try {
+      await academicApi.enrollStudent(enrollment.studentId, enrollment.courseOfferingId);
+      toast.success(`Activated ${enrollment.studentName} in ${enrollment.courseCode}`);
+      if (selectedProgramId) {
+        await Promise.all([
+          fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
+          fetchScopedRecords(selectedProgramId, selectedOfferingId, selectedDepartmentId),
+        ]);
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to activate enrollment"));
     }
   };
 
@@ -993,6 +1059,9 @@ export default function AdminAcademicHubPage() {
       setImporting(true);
       const res = await academicApi.importStudentsCsv(selectedFile, {
         programId: selectedProgramId ?? undefined,
+        departmentId: importDepartmentId ? Number(importDepartmentId) : undefined,
+        academicYearId: importAcademicYearId ? Number(importAcademicYearId) : undefined,
+        yearOfStudy: importYearOfStudy || 1,
         courseOfferingId:
           selectedOffering && autoEnrollOnImport ? selectedOffering.id : undefined,
       });
@@ -1022,7 +1091,7 @@ export default function AdminAcademicHubPage() {
   const handleDownloadSampleCsv = () => {
     const progCode = selectedProgram?.code || "program";
     const csvContent =
-      "registrationNumber,firstName,lastName,email,programCode,yearOfStudy\n";
+      "registrationNumber,firstName,lastName,email,programCode,yearOfStudy,departmentCode,academicYearName\n";
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1059,8 +1128,8 @@ export default function AdminAcademicHubPage() {
   };
 
   const displayedStudentCount = selectedOffering
-    ? courseEnrollments.length
-    : programStudents.length;
+    ? courseEnrollments.filter((e) => e.status === "ACTIVE").length
+    : displayedProgramStudents.length;
   const displayedFacultyCount = scopedInstructors.length;
 
   const scopeBreadcrumb = selectedProgram
@@ -1149,6 +1218,7 @@ export default function AdminAcademicHubPage() {
             onToggleOfferingStatus={handleToggleOfferingStatus}
             onOpenEnrollStudent={openEnrollStudentModal}
             onDropEnrollment={handleDropEnrollment}
+            onReactivateEnrollment={handleReactivateEnrollment}
             onOpenBulkImport={() => {
               setRecordsTab("bulk-import");
               setFullscreenList(null);
@@ -1851,7 +1921,7 @@ export default function AdminAcademicHubPage() {
                                 className="pl-8 h-8 w-40 sm:w-44 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
                               />
                             </div>
-                            {selectedOffering && (
+                            {selectedProgram && (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -1859,7 +1929,7 @@ export default function AdminAcademicHubPage() {
                                 className="h-8 text-xs border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold gap-1.5"
                               >
                                 <UserPlus className="w-3.5 h-3.5" />
-                                Enroll Student
+                                {selectedOffering ? "Enroll / Assign Student" : "Register to Cohort"}
                               </Button>
                             )}
                             <Button
@@ -1885,7 +1955,9 @@ export default function AdminAcademicHubPage() {
                                 <th className="py-3 px-4">Registration No</th>
                                 <th className="py-3 px-4">Student Name</th>
                                 <th className="py-3 px-4">Email Address</th>
+                                <th className="py-3 px-4">Cohort</th>
                                 <th className="py-3 px-4">Year of Study</th>
+                                {selectedOffering && <th className="py-3 px-4">Status</th>}
                                 {selectedOffering && (
                                   <th className="py-3 px-4 text-right">Action</th>
                                 )}
@@ -1895,7 +1967,7 @@ export default function AdminAcademicHubPage() {
                               {loadingRecords ? (
                                 <tr>
                                   <td
-                                    colSpan={selectedOffering ? 5 : 4}
+                                    colSpan={selectedOffering ? 7 : 5}
                                     className="py-10 text-center text-slate-400"
                                   >
                                     Loading scoped student records...
@@ -1904,48 +1976,76 @@ export default function AdminAcademicHubPage() {
                               ) : selectedOffering ? (
                                 pagedEnrollments.items.length === 0 ? (
                                   <tr>
-                                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                                      No students are actively enrolled in{" "}
+                                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                                      No students enrolled in{" "}
                                       <strong>{selectedOffering.courseCode}</strong> yet.
                                     </td>
                                   </tr>
                                 ) : (
-                                  pagedEnrollments.items.map((enr) => (
-                                    <tr
-                                      key={enr.id}
-                                      className="hover:bg-blue-50/35 transition-colors"
-                                    >
-                                      <td className="py-3 px-4 font-mono font-semibold text-blue-700">
-                                        {enr.studentRegistrationNumber}
-                                      </td>
-                                      <td className="py-3 px-4 font-semibold text-slate-900">
-                                        {enr.studentName}
-                                      </td>
-                                      <td className="py-3 px-4 font-mono text-slate-600">
-                                        {enr.studentEmail}
-                                      </td>
-                                      <td className="py-3 px-4 font-medium text-slate-700">
-                                        Year {enr.studentYearOfStudy || 1}
-                                      </td>
-                                      <td className="py-3 px-4 text-right">
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          title="Drop Student Enrollment"
-                                          onClick={() => handleDropEnrollment(enr)}
-                                          className="h-7 px-2 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 gap-1"
-                                        >
-                                          <UserMinus className="w-3.5 h-3.5" />
-                                          Drop
-                                        </Button>
-                                      </td>
-                                    </tr>
-                                  ))
+                                  pagedEnrollments.items.map((enr) => {
+                                    const isActiveEnrollment = enr.status === "ACTIVE";
+                                    return (
+                                      <tr
+                                        key={enr.id}
+                                        className="hover:bg-blue-50/35 transition-colors"
+                                      >
+                                        <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                                          {enr.studentRegistrationNumber}
+                                        </td>
+                                        <td className="py-3 px-4 font-semibold text-slate-900">
+                                          {enr.studentName}
+                                        </td>
+                                        <td className="py-3 px-4 font-mono text-slate-600">
+                                          {enr.studentEmail}
+                                        </td>
+                                        <td className="py-3 px-4 text-slate-600">
+                                          {enr.studentDepartmentName || selectedProgram.code}
+                                          {enr.studentAcademicYearName
+                                            ? ` · ${enr.studentAcademicYearName}`
+                                            : ""}
+                                        </td>
+                                        <td className="py-3 px-4 font-medium text-slate-700">
+                                          Year {enr.studentYearOfStudy || 1}
+                                        </td>
+                                        <td className="py-3 px-4">
+                                          <Badge variant={isActiveEnrollment ? "success" : "secondary"}>
+                                            {isActiveEnrollment ? "Active" : "Deactivated"}
+                                          </Badge>
+                                        </td>
+                                        <td className="py-3 px-4 text-right">
+                                          {isActiveEnrollment ? (
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              title="Deactivate Student in This Course"
+                                              onClick={() => handleDropEnrollment(enr)}
+                                              className="h-7 px-2 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 gap-1"
+                                            >
+                                              <UserMinus className="w-3.5 h-3.5" />
+                                              Deactivate
+                                            </Button>
+                                          ) : (
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              title="Activate Student in This Course"
+                                              onClick={() => handleReactivateEnrollment(enr)}
+                                              className="h-7 px-2 text-xs text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 gap-1"
+                                            >
+                                              <UserPlus className="w-3.5 h-3.5" />
+                                              Activate
+                                            </Button>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })
                                 )
                               ) : pagedProgramStudents.items.length === 0 ? (
                                 <tr>
-                                  <td colSpan={4} className="py-10 text-center text-slate-500">
+                                  <td colSpan={5} className="py-10 text-center text-slate-500">
                                     No students registered in{" "}
                                     <strong>{selectedProgram.name}</strong> yet.
                                   </td>
@@ -1964,6 +2064,10 @@ export default function AdminAcademicHubPage() {
                                     </td>
                                     <td className="py-3 px-4 font-mono text-slate-600">
                                       {st.userEmail}
+                                    </td>
+                                    <td className="py-3 px-4 text-slate-600">
+                                      {st.departmentName || st.programCode || "Program"}
+                                      {st.academicYearName ? ` · ${st.academicYearName}` : ""}
                                     </td>
                                     <td className="py-3 px-4 font-medium text-slate-700">
                                       Year {st.yearOfStudy}
@@ -2155,6 +2259,70 @@ export default function AdminAcademicHubPage() {
                             </div>
                           )}
 
+                          <div className="space-y-2.5 bg-white p-3 rounded-lg border border-slate-200">
+                            <p className="text-[11px] font-bold text-slate-700 uppercase">
+                              Default Cohort Auto-Enrollment
+                            </p>
+                            <div>
+                              <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                                Department
+                              </label>
+                              <select
+                                value={importDepartmentId}
+                                onChange={(e) =>
+                                  setImportDepartmentId(e.target.value ? Number(e.target.value) : "")
+                                }
+                                className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs text-slate-900"
+                              >
+                                <option value="">None (Use CSV column if provided)</option>
+                                {selectedProgramDepartments.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.code} — {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                                  Academic Year
+                                </label>
+                                <select
+                                  value={importAcademicYearId}
+                                  onChange={(e) =>
+                                    setImportAcademicYearId(
+                                      e.target.value ? Number(e.target.value) : ""
+                                    )
+                                  }
+                                  className="w-full bg-white border border-slate-300 rounded-md px-2 py-1.5 text-xs text-slate-900"
+                                >
+                                  <option value="">None</option>
+                                  {academicYears.map((ay) => (
+                                    <option key={ay.id} value={ay.id}>
+                                      {ay.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                                  Year Level
+                                </label>
+                                <select
+                                  value={importYearOfStudy}
+                                  onChange={(e) => setImportYearOfStudy(Number(e.target.value))}
+                                  className="w-full bg-white border border-slate-300 rounded-md px-2 py-1.5 text-xs text-slate-900"
+                                >
+                                  {[1, 2, 3, 4, 5].map((yr) => (
+                                    <option key={yr} value={yr}>
+                                      Year {yr}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+
                           {selectedOffering && (
                             <label className="flex items-start gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer">
                               <input
@@ -2309,7 +2477,7 @@ export default function AdminAcademicHubPage() {
           open={showYearSemesterModal}
           mode={yearSemesterMode}
           setMode={setYearSemesterMode}
-          minFutureDate={tomorrowIso}
+          minFutureDate={todayIso || tomorrowIso}
           academicYears={academicYears}
           yearForm={yearForm}
           setYearForm={setYearForm}
@@ -2355,10 +2523,15 @@ export default function AdminAcademicHubPage() {
         <EnrollStudentModal
           open={showEnrollModal}
           offering={selectedOffering}
+          program={selectedProgram}
+          departments={selectedProgramDepartments}
+          academicYears={academicYears}
           availableStudents={availableStudentsToEnroll}
           unassignedStudentUsers={unassignedStudentUsers}
           selectedStudentKey={selectedEnrollStudentKey}
           setSelectedStudentKey={setSelectedEnrollStudentKey}
+          cohortForm={studentCohortForm}
+          setCohortForm={setStudentCohortForm}
           submitting={submitting}
           onClose={() => setShowEnrollModal(false)}
           onSubmit={handleEnrollStudent}

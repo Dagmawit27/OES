@@ -29,9 +29,12 @@ public class StudentController {
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER', 'INSTRUCTOR')")
     public ResponseEntity<ApiResponse<List<StudentDto>>> getAllStudents(
-            @RequestParam(required = false) Long programId) {
-        List<StudentDto> students = programId != null
-                ? studentService.getStudentsByProgram(programId)
+            @RequestParam(required = false) Long programId,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long academicYearId,
+            @RequestParam(required = false) Integer yearOfStudy) {
+        List<StudentDto> students = (programId != null || departmentId != null || academicYearId != null || yearOfStudy != null)
+                ? studentService.getScopedStudents(programId, departmentId, academicYearId, yearOfStudy)
                 : studentService.getAllStudents();
         return ResponseEntity.ok(ApiResponse.success("Students retrieved successfully", students));
     }
@@ -64,8 +67,12 @@ public class StudentController {
     public ResponseEntity<ApiResponse<BulkImportResultDto>> importStudentsCsv(
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) Long programId,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long academicYearId,
+            @RequestParam(required = false) Integer yearOfStudy,
             @RequestParam(required = false) Long courseOfferingId) {
-        BulkImportResultDto result = studentService.importStudentsFromCsv(file, programId, courseOfferingId);
+        BulkImportResultDto result = studentService.importStudentsFromCsv(
+                file, programId, departmentId, academicYearId, yearOfStudy, courseOfferingId);
         return ResponseEntity.ok(ApiResponse.success("Student CSV import processed successfully", result));
     }
 }

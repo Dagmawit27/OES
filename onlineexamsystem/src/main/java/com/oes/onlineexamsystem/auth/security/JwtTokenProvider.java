@@ -79,6 +79,40 @@ public class JwtTokenProvider {
         }
     }
 
+    public Long getUserIdFromToken(String token) {
+        try {
+            SignedJWT signedJWT = SignedJWT.parse(token);
+            return signedJWT.getJWTClaimsSet().getLongClaim("userId");
+        } catch (Exception e) {
+            log.debug("Failed to extract userId from token", e);
+            return null;
+        }
+    }
+
+    public Date getIssuedAtFromToken(String token) {
+        try {
+            SignedJWT signedJWT = SignedJWT.parse(token);
+            return signedJWT.getJWTClaimsSet().getIssueTime();
+        } catch (Exception e) {
+            log.debug("Failed to extract issueTime from token", e);
+            return null;
+        }
+    }
+
+    public long getRemainingExpirationMs(String token) {
+        try {
+            SignedJWT signedJWT = SignedJWT.parse(token);
+            Date expirationTime = signedJWT.getJWTClaimsSet().getExpirationTime();
+            if (expirationTime == null) {
+                return 0L;
+            }
+            return Math.max(0L, expirationTime.getTime() - System.currentTimeMillis());
+        } catch (Exception e) {
+            log.debug("Failed to extract remaining expiration from token", e);
+            return 0L;
+        }
+    }
+
     public boolean validateToken(String token) {
         try {
             SignedJWT signedJWT = SignedJWT.parse(token);

@@ -93,6 +93,7 @@ interface AcademicHubFullScreenListProps {
   onToggleOfferingStatus: (o: CourseOffering) => void;
   onOpenEnrollStudent: () => void;
   onDropEnrollment: (enr: Enrollment) => void;
+  onReactivateEnrollment: (enr: Enrollment) => void;
   onOpenBulkImport: () => void;
   onOpenAddInstructor: () => void;
 }
@@ -140,6 +141,7 @@ export function AcademicHubFullScreenList({
   onToggleOfferingStatus,
   onOpenEnrollStudent,
   onDropEnrollment,
+  onReactivateEnrollment,
   onOpenBulkImport,
   onOpenAddInstructor,
 }: AcademicHubFullScreenListProps) {
@@ -546,7 +548,7 @@ export function AcademicHubFullScreenList({
                   className="pl-8 h-8 w-44 text-xs"
                 />
               </div>
-              {selectedOffering && (
+              {selectedProgram && (
                 <Button
                   type="button"
                   variant="outline"
@@ -554,7 +556,7 @@ export function AcademicHubFullScreenList({
                   className="h-8 text-xs border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold gap-1.5"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  Enroll Student
+                  {selectedOffering ? "Enroll / Assign Student" : "Register to Cohort"}
                 </Button>
               )}
               <Button
@@ -576,7 +578,9 @@ export function AcademicHubFullScreenList({
                   <th className="py-3 px-4">Registration No</th>
                   <th className="py-3 px-4">Student Name</th>
                   <th className="py-3 px-4">Email Address</th>
+                  <th className="py-3 px-4">Cohort</th>
                   <th className="py-3 px-4">Year of Study</th>
+                  {selectedOffering && <th className="py-3 px-4">Status</th>}
                   {selectedOffering && <th className="py-3 px-4 text-right">Action</th>}
                 </tr>
               </thead>
@@ -584,39 +588,64 @@ export function AcademicHubFullScreenList({
                 {selectedOffering ? (
                   pagedEnrollments.items.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-500">
-                        No students actively enrolled in {selectedOffering.courseCode}.
+                      <td colSpan={7} className="py-10 text-center text-slate-500">
+                        No students enrolled in {selectedOffering.courseCode} yet.
                       </td>
                     </tr>
                   ) : (
-                    pagedEnrollments.items.map((enr) => (
-                      <tr key={enr.id} className="hover:bg-blue-50/40 transition-colors">
-                        <td className="py-3 px-4 font-mono font-semibold text-blue-700">
-                          {enr.studentRegistrationNumber}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-slate-900">{enr.studentName}</td>
-                        <td className="py-3 px-4 font-mono text-slate-600">{enr.studentEmail}</td>
-                        <td className="py-3 px-4 text-slate-700 font-medium">
-                          Year {enr.studentYearOfStudy || 1}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onDropEnrollment(enr)}
-                            className="h-7 px-2 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 gap-1"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                            Drop
-                          </Button>
-                        </td>
-                      </tr>
-                    ))
+                    pagedEnrollments.items.map((enr) => {
+                      const isActiveEnrollment = enr.status === "ACTIVE";
+                      return (
+                        <tr key={enr.id} className="hover:bg-blue-50/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                            {enr.studentRegistrationNumber}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900">{enr.studentName}</td>
+                          <td className="py-3 px-4 font-mono text-slate-600">{enr.studentEmail}</td>
+                          <td className="py-3 px-4 text-slate-600">
+                            {enr.studentDepartmentName || selectedProgram?.code || "Program"}
+                            {enr.studentAcademicYearName ? ` · ${enr.studentAcademicYearName}` : ""}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 font-medium">
+                            Year {enr.studentYearOfStudy || 1}
+                          </td>
+                          <td className="py-3 px-4">
+                            <Badge variant={isActiveEnrollment ? "success" : "secondary"}>
+                              {isActiveEnrollment ? "Active" : "Deactivated"}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {isActiveEnrollment ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => onDropEnrollment(enr)}
+                                className="h-7 px-2 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 gap-1"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                                Deactivate
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => onReactivateEnrollment(enr)}
+                                className="h-7 px-2 text-xs text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 gap-1"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                Activate
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )
                 ) : pagedProgramStudents.items.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-10 text-center text-slate-500">
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
                       No students registered in {selectedProgram?.name}.
                     </td>
                   </tr>
@@ -628,6 +657,10 @@ export function AcademicHubFullScreenList({
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900">{st.userFullName}</td>
                       <td className="py-3 px-4 font-mono text-slate-600">{st.userEmail}</td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {st.departmentName || st.programCode || "Program"}
+                        {st.academicYearName ? ` · ${st.academicYearName}` : ""}
+                      </td>
                       <td className="py-3 px-4 text-slate-700 font-medium">Year {st.yearOfStudy}</td>
                     </tr>
                   ))

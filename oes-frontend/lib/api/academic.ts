@@ -198,9 +198,27 @@ export const academicApi = {
   },
 
   // Students & Bulk Import
-  async getAllStudents(programId?: number): Promise<ApiResponse<Student[]>> {
+  async getAllStudents(
+    filter?:
+      | number
+      | {
+          programId?: number;
+          departmentId?: number;
+          academicYearId?: number;
+          yearOfStudy?: number;
+        }
+  ): Promise<ApiResponse<Student[]>> {
+    const params: Record<string, number> = {};
+    if (typeof filter === "number") {
+      params.programId = filter;
+    } else if (filter) {
+      if (filter.programId !== undefined) params.programId = filter.programId;
+      if (filter.departmentId !== undefined) params.departmentId = filter.departmentId;
+      if (filter.academicYearId !== undefined) params.academicYearId = filter.academicYearId;
+      if (filter.yearOfStudy !== undefined) params.yearOfStudy = filter.yearOfStudy;
+    }
     const response = await apiClient.get<ApiResponse<Student[]>>("/students", {
-      params: programId !== undefined ? { programId } : {},
+      params,
     });
     return response.data;
   },
@@ -217,12 +235,21 @@ export const academicApi = {
 
   async importStudentsCsv(
     file: File,
-    options?: { programId?: number; courseOfferingId?: number }
+    options?: {
+      programId?: number;
+      departmentId?: number;
+      academicYearId?: number;
+      yearOfStudy?: number;
+      courseOfferingId?: number;
+    }
   ): Promise<ApiResponse<BulkImportResult>> {
     const formData = new FormData();
     formData.append("file", file);
     const params: Record<string, number> = {};
     if (options?.programId !== undefined) params.programId = options.programId;
+    if (options?.departmentId !== undefined) params.departmentId = options.departmentId;
+    if (options?.academicYearId !== undefined) params.academicYearId = options.academicYearId;
+    if (options?.yearOfStudy !== undefined) params.yearOfStudy = options.yearOfStudy;
     if (options?.courseOfferingId !== undefined) params.courseOfferingId = options.courseOfferingId;
     const response = await apiClient.post<ApiResponse<BulkImportResult>>("/students/import-csv", formData, {
       params,

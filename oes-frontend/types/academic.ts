@@ -84,6 +84,11 @@ export interface Student {
   programId: number;
   programName?: string;
   programCode?: string;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  departmentCode?: string | null;
+  academicYearId?: number | null;
+  academicYearName?: string | null;
   registrationNumber: string;
   yearOfStudy: number;
 }
@@ -108,6 +113,10 @@ export interface Enrollment {
   studentYearOfStudy?: number;
   studentProgramId?: number;
   studentProgramCode?: string;
+  studentDepartmentId?: number | null;
+  studentDepartmentName?: string | null;
+  studentAcademicYearId?: number | null;
+  studentAcademicYearName?: string | null;
   courseOfferingId: number;
   courseName: string;
   courseCode: string;

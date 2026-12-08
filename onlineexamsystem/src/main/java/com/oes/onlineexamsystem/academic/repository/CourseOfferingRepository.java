@@ -34,4 +34,17 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
             @Param("semesterId") Long semesterId,
             @Param("departmentId") Long departmentId
     );
+
+    @Query("""
+            SELECT co FROM CourseOffering co
+            WHERE co.isActive = true
+              AND co.course.department.id = :departmentId
+              AND co.semester.academicYear.id = :academicYearId
+              AND (co.studentYearLevel IS NULL OR :yearOfStudy IS NULL OR co.studentYearLevel = :yearOfStudy)
+            """)
+    List<CourseOffering> findMatchingActiveOfferingsForCohort(
+            @Param("departmentId") Long departmentId,
+            @Param("academicYearId") Long academicYearId,
+            @Param("yearOfStudy") Integer yearOfStudy
+    );
 }
