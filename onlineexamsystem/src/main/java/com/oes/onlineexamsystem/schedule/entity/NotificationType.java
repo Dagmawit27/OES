@@ -1,0 +1,14 @@
+package com.oes.onlineexamsystem.schedule.entity;
+
+public enum NotificationType {
+    EXAM_SCHEDULED,
+    EXAM_RESCHEDULED,
+    EXAM_CANCELLED,
+    EXAM_INSTRUCTIONS_UPDATED,
+    EXAM_STARTING,
+    EXAM_DEADLINE_APPROACHING,
+    EXAM_SUBMITTED,
+    EXAM_COMPLETED,
+    RESULTS_PUBLISHED,
+    ANNOUNCEMENT
+}

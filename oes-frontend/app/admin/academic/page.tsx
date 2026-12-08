@@ -1,0 +1,2125 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { DashboardShell } from "@/components/layout/DashboardShell";
+import { academicApi } from "@/lib/api/academic";
+import { apiClient } from "@/lib/api/client";
+import { ApiResponse, User } from "@/types/auth";
+import {
+  Department,
+  Program,
+  AcademicYear,
+  Semester,
+  Course,
+  CourseOffering,
+  Enrollment,
+  Student,
+  Instructor,
+  BulkImportResult,
+} from "@/types/academic";
+import {
+  AssignmentDetailsModal,
+  AssignmentFormState,
+  AssignmentModal,
+  EnrollStudentModal,
+  InstructorFormState,
+  InstructorModal,
+  ProgramFormState,
+  ProgramModal,
+  SemesterFormState,
+  YearFormState,
+  YearSemesterModal,
+} from "@/components/admin/academic/AcademicHubModals";
+import {
+  FullScreenToggleButton,
+  ListPagination,
+  paginateItems,
+} from "@/components/admin/academic/ListPagination";
+import {
+  AcademicHubFullScreenList,
+  FullScreenListType,
+} from "@/components/admin/academic/AcademicHubFullScreenList";
+import { StudentScopeBadges } from "@/components/admin/academic/StudentScopeBadges";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  GraduationCap,
+  BookOpen,
+  Users,
+  UploadCloud,
+  FileSpreadsheet,
+  Plus,
+  CheckCircle2,
+  AlertCircle,
+  Download,
+  Search,
+  Filter,
+  Eye,
+  Edit2,
+  Power,
+  RefreshCw,
+  UserPlus,
+  UserMinus,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+
+type RecordsTab = "students" | "instructors" | "bulk-import";
+
+function formatDegreeType(degreeType?: string): string {
+  if (!degreeType) return "Degree Program";
+  return degreeType
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function getApiErrorMessage(err: unknown, fallback: string): string {
+  const error = err as { response?: { data?: { message?: string } }; message?: string };
+  return error?.response?.data?.message || error?.message || fallback;
+}
+
+function isSemesterActiveByDate(sem: Semester, todayIso: string): boolean {
+  if (!todayIso) return Boolean(sem.isCurrent);
+  return sem.startDate <= todayIso && sem.endDate >= todayIso;
+}
+
+export default function AdminAcademicHubPage() {
+  // Core Institutional Reference Data
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [semesters, setSemesters] = useState<Semester[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [allInstructors, setAllInstructors] = useState<Instructor[]>([]);
+  const [instructorUsers, setInstructorUsers] = useState<User[]>([]);
+
+  // Cascading Scope State — starts with NO Degree Program selected
+  const [programSearch, setProgramSearch] = useState("");
+  const [selectedProgramId, setSelectedProgramId] = useState<number | null>(null);
+  const [selectedSemesterId, setSelectedSemesterId] = useState<number | null>(null);
+  const [selectedOfferingId, setSelectedOfferingId] = useState<number | null>(null);
+  const [recordsTab, setRecordsTab] = useState<RecordsTab>("students");
+  const [recordSearch, setRecordSearch] = useState("");
+
+  // Full-Screen List Mode
+  const [fullscreenList, setFullscreenList] = useState<FullScreenListType | null>(null);
+
+  // Pagination state (5 items per page across every list)
+  const [programPage, setProgramPage] = useState(1);
+  const [semesterPage, setSemesterPage] = useState(1);
+  const [coursePage, setCoursePage] = useState(1);
+  const [studentPage, setStudentPage] = useState(1);
+  const [facultyPage, setFacultyPage] = useState(1);
+
+  // Client-only date keys (avoids Next.js prerender unstable Date error)
+  const [todayIso, setTodayIso] = useState<string>("");
+  const [tomorrowIso, setTomorrowIso] = useState<string>("");
+
+  // Scoped Data (fetched from backend when scope changes)
+  const [programOfferings, setProgramOfferings] = useState<CourseOffering[]>([]);
+  const [programCourses, setProgramCourses] = useState<Course[]>([]);
+  const [loadingOfferings, setLoadingOfferings] = useState(false);
+  const [offeringsError, setOfferingsError] = useState<string | null>(null);
+
+  const [programStudents, setProgramStudents] = useState<Student[]>([]);
+  const [courseEnrollments, setCourseEnrollments] = useState<Enrollment[]>([]);
+  const [scopedInstructors, setScopedInstructors] = useState<Instructor[]>([]);
+  const [loadingRecords, setLoadingRecords] = useState(false);
+  const [recordsError, setRecordsError] = useState<string | null>(null);
+
+  // Modals & Submitting State
+  const [submitting, setSubmitting] = useState(false);
+  const [showProgramModal, setShowProgramModal] = useState(false);
+  const [editingProgram, setEditingProgram] = useState<Program | null>(null);
+  const [showYearSemesterModal, setShowYearSemesterModal] = useState(false);
+  const [yearSemesterMode, setYearSemesterMode] = useState<"semester" | "year">("semester");
+  const [showAssignmentModal, setShowAssignmentModal] = useState(false);
+  const [editingOffering, setEditingOffering] = useState<CourseOffering | null>(null);
+  const [viewingOffering, setViewingOffering] = useState<CourseOffering | null>(null);
+  const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [selectedEnrollStudentId, setSelectedEnrollStudentId] = useState<number>(0);
+  const [showInstructorModal, setShowInstructorModal] = useState(false);
+
+  // Forms
+  const [programForm, setProgramForm] = useState<ProgramFormState>({
+    name: "",
+    code: "",
+    departmentId: 0,
+    degreeType: "Bachelor of Science",
+    durationYears: 4,
+    isActive: true,
+  });
+
+  const [yearForm, setYearForm] = useState<YearFormState>({
+    name: "",
+    startDate: "",
+    endDate: "",
+    isCurrent: false,
+  });
+
+  const [semesterForm, setSemesterForm] = useState<SemesterFormState>({
+    academicYearId: 0,
+    name: "",
+    semesterNumber: 1,
+    startDate: "",
+    endDate: "",
+    isCurrent: false,
+  });
+
+  const [assignmentForm, setAssignmentForm] = useState<AssignmentFormState>({
+    courseId: 0,
+    programId: "",
+    academicYearId: "",
+    semesterId: 0,
+    studentYearLevel: "1",
+    instructorId: 0,
+    section: "A",
+    maxStudents: 50,
+    isActive: true,
+  });
+
+  const [instructorForm, setInstructorForm] = useState<InstructorFormState>({
+    userId: 0,
+    departmentId: 0,
+    employeeId: "",
+    specialization: "General Faculty",
+  });
+
+  // Bulk CSV Import State
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [autoEnrollOnImport, setAutoEnrollOnImport] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<BulkImportResult | null>(null);
+
+  useEffect(() => {
+    const now = new Date();
+    const formatLocalIso = (d: Date) => {
+      const yr = d.getFullYear();
+      const mo = String(d.getMonth() + 1).padStart(2, "0");
+      const da = String(d.getDate()).padStart(2, "0");
+      return `${yr}-${mo}-${da}`;
+    };
+    setTodayIso(formatLocalIso(now));
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    setTomorrowIso(formatLocalIso(tomorrow));
+  }, []);
+
+  // Load initial structural metadata
+  const loadFoundationData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setLoadError(null);
+      const [deptRes, progRes, yearRes, semRes, courseRes, insRes, usersRes] = await Promise.all([
+        academicApi.getDepartments(),
+        academicApi.getPrograms(),
+        academicApi.getAcademicYears(),
+        academicApi.getAllSemesters(),
+        academicApi.getCourses(),
+        academicApi.getAllInstructors(),
+        apiClient.get<ApiResponse<{ content: User[] }>>("/users", { params: { size: 100 } }).catch(() => null),
+      ]);
+
+      const depts = deptRes.data || [];
+      const progs = progRes.data || [];
+      const years = yearRes.data || [];
+      const sems = semRes.data || [];
+      const courseList = courseRes.data || [];
+      const insList = insRes.data || [];
+
+      setDepartments(depts);
+      setPrograms(progs);
+      setAcademicYears(years);
+      setSemesters(sems);
+      setCourses(courseList);
+      setAllInstructors(insList);
+
+      if (usersRes?.data?.success && usersRes.data.data) {
+        const insUsers = usersRes.data.data.content.filter((u) =>
+          u.roles.includes("ROLE_INSTRUCTOR")
+        );
+        setInstructorUsers(insUsers);
+        if (insUsers.length > 0 && depts.length > 0) {
+          setInstructorForm((prev) => ({
+            ...prev,
+            userId: prev.userId || insUsers[0].id,
+            departmentId: prev.departmentId || depts[0].id,
+            employeeId: prev.employeeId || `INS-${String(insUsers[0].id).padStart(3, "0")}`,
+          }));
+        }
+      }
+
+      if (depts.length > 0) {
+        setProgramForm((prev) => ({
+          ...prev,
+          departmentId: prev.departmentId || depts[0].id,
+        }));
+      }
+
+      if (years.length > 0) {
+        setSemesterForm((prev) => ({
+          ...prev,
+          academicYearId: prev.academicYearId || years[0].id,
+        }));
+      }
+
+      // Preserve existing selection if valid; do NOT auto-select on first visit
+      setSelectedProgramId((prev) => (prev && progs.some((p) => p.id === prev) ? prev : null));
+    } catch (err) {
+      console.error(err);
+      const msg = getApiErrorMessage(err, "Failed to load academic hub data from backend");
+      setLoadError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFoundationData();
+  }, [loadFoundationData]);
+
+  // Derived sorted Semesters — Active Term by date first, then startDate descending
+  const orderedSemesters = useMemo(() => {
+    return [...semesters].sort((a, b) => {
+      const aActive = isSemesterActiveByDate(a, todayIso);
+      const bActive = isSemesterActiveByDate(b, todayIso);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const aTime = new Date(a.startDate).getTime();
+      const bTime = new Date(b.startDate).getTime();
+      return bTime - aTime;
+    });
+  }, [semesters, todayIso]);
+
+  // Auto-select date-active semester only once a Degree Program is selected
+  useEffect(() => {
+    if (!selectedProgramId) {
+      setSelectedSemesterId(null);
+      return;
+    }
+    setSelectedSemesterId((prev) => {
+      if (prev && orderedSemesters.some((s) => s.id === prev)) return prev;
+      const activeByDate = orderedSemesters.find((s) => isSemesterActiveByDate(s, todayIso));
+      return activeByDate?.id ?? orderedSemesters[0]?.id ?? null;
+    });
+  }, [selectedProgramId, orderedSemesters, todayIso]);
+
+  const filteredPrograms = useMemo(() => {
+    const q = programSearch.trim().toLowerCase();
+    if (!q) return programs;
+    return programs.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        (p.departmentName && p.departmentName.toLowerCase().includes(q))
+    );
+  }, [programs, programSearch]);
+
+  const selectedProgram = useMemo(
+    () => programs.find((p) => p.id === selectedProgramId) || null,
+    [programs, selectedProgramId]
+  );
+
+  const selectedSemester = useMemo(
+    () => semesters.find((s) => s.id === selectedSemesterId) || null,
+    [semesters, selectedSemesterId]
+  );
+
+  const termOfferings = useMemo(() => {
+    if (!selectedSemesterId) return programOfferings;
+    return programOfferings.filter((o) => o.semesterId === selectedSemesterId);
+  }, [programOfferings, selectedSemesterId]);
+
+  const selectedOffering = useMemo(
+    () => termOfferings.find((o) => o.id === selectedOfferingId) || null,
+    [termOfferings, selectedOfferingId]
+  );
+
+  const courseCountBySemester = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const o of programOfferings) {
+      counts.set(o.semesterId, (counts.get(o.semesterId) || 0) + 1);
+    }
+    return counts;
+  }, [programOfferings]);
+
+  // Fetch backend-scoped Course Assignments whenever selectedProgramId changes
+  const fetchProgramScopedOfferings = useCallback(
+    async (programId: number, preserveSelectedOfferingId?: number | null) => {
+      try {
+        setLoadingOfferings(true);
+        setOfferingsError(null);
+        const [offeringsRes, scopedCoursesRes] = await Promise.all([
+          academicApi.getCourseOfferings(undefined, programId),
+          academicApi.getCourses({ programId }),
+        ]);
+        const list = offeringsRes.data || [];
+        setProgramOfferings(list);
+        setProgramCourses(scopedCoursesRes.data || []);
+
+        if (preserveSelectedOfferingId !== undefined) {
+          const stillExists = list.some((o) => o.id === preserveSelectedOfferingId);
+          setSelectedOfferingId(stillExists ? preserveSelectedOfferingId : null);
+        }
+      } catch (err) {
+        console.error(err);
+        const msg = getApiErrorMessage(err, "Failed to load scoped course assignments");
+        setOfferingsError(msg);
+        setProgramOfferings([]);
+      } finally {
+        setLoadingOfferings(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!selectedProgramId) {
+      setProgramOfferings([]);
+      setProgramCourses([]);
+      setSelectedOfferingId(null);
+      return;
+    }
+    fetchProgramScopedOfferings(selectedProgramId);
+  }, [selectedProgramId, fetchProgramScopedOfferings]);
+
+  // Auto-select the first Course Assignment in the current (program, semester)
+  useEffect(() => {
+    if (!selectedProgramId || loadingOfferings) return;
+    setSelectedOfferingId((prev) => {
+      if (prev && termOfferings.some((o) => o.id === prev)) return prev;
+      return termOfferings.length > 0 ? termOfferings[0].id : null;
+    });
+  }, [selectedProgramId, selectedSemesterId, termOfferings, loadingOfferings]);
+
+  // Fetch backend-scoped Students & Faculty whenever Program or Course Assignment changes
+  const fetchScopedRecords = useCallback(
+    async (programId: number, offeringId: number | null) => {
+      try {
+        setLoadingRecords(true);
+        setRecordsError(null);
+
+        const [studentsRes, enrollmentsRes, instructorsRes] = await Promise.all([
+          academicApi.getAllStudents(programId),
+          offeringId !== null
+            ? academicApi.getOfferingEnrolledStudents(offeringId)
+            : Promise.resolve(null),
+          academicApi.getAllInstructors(
+            offeringId !== null ? { courseOfferingId: offeringId } : { programId }
+          ),
+        ]);
+
+        setProgramStudents(studentsRes.data || []);
+        setCourseEnrollments(
+          enrollmentsRes?.data
+            ? enrollmentsRes.data.filter((e) => e.status === "ACTIVE")
+            : []
+        );
+        setScopedInstructors(instructorsRes.data || []);
+      } catch (err) {
+        console.error(err);
+        const msg = getApiErrorMessage(err, "Failed to load scoped students and faculty");
+        setRecordsError(msg);
+        setCourseEnrollments([]);
+        setScopedInstructors([]);
+      } finally {
+        setLoadingRecords(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!selectedProgramId) {
+      setProgramStudents([]);
+      setCourseEnrollments([]);
+      setScopedInstructors([]);
+      return;
+    }
+    fetchScopedRecords(selectedProgramId, selectedOfferingId);
+  }, [selectedProgramId, selectedOfferingId, fetchScopedRecords]);
+
+  // Filtered Lists for Step 4
+  const displayedEnrollments = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    if (!q) return courseEnrollments;
+    return courseEnrollments.filter(
+      (e) =>
+        e.studentName.toLowerCase().includes(q) ||
+        e.studentRegistrationNumber.toLowerCase().includes(q) ||
+        e.studentEmail.toLowerCase().includes(q)
+    );
+  }, [courseEnrollments, recordSearch]);
+
+  const displayedProgramStudents = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    if (!q) return programStudents;
+    return programStudents.filter(
+      (st) =>
+        st.userFullName.toLowerCase().includes(q) ||
+        st.registrationNumber.toLowerCase().includes(q) ||
+        st.userEmail.toLowerCase().includes(q)
+    );
+  }, [programStudents, recordSearch]);
+
+  const displayedInstructors = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    if (!q) return scopedInstructors;
+    return scopedInstructors.filter(
+      (ins) =>
+        ins.userFullName.toLowerCase().includes(q) ||
+        ins.employeeId.toLowerCase().includes(q) ||
+        ins.userEmail.toLowerCase().includes(q) ||
+        (ins.departmentName && ins.departmentName.toLowerCase().includes(q))
+    );
+  }, [scopedInstructors, recordSearch]);
+
+  const availableStudentsToEnroll = useMemo(() => {
+    const enrolledStudentIds = new Set(courseEnrollments.map((e) => e.studentId));
+    return programStudents.filter((st) => !enrolledStudentIds.has(st.id));
+  }, [programStudents, courseEnrollments]);
+
+  // Reset pagination cleanly when search or scope changes
+  useEffect(() => {
+    setProgramPage(1);
+  }, [programSearch]);
+
+  useEffect(() => {
+    setSemesterPage(1);
+    setCoursePage(1);
+    setStudentPage(1);
+    setFacultyPage(1);
+  }, [selectedProgramId]);
+
+  useEffect(() => {
+    setCoursePage(1);
+    setStudentPage(1);
+    setFacultyPage(1);
+  }, [selectedSemesterId]);
+
+  useEffect(() => {
+    setStudentPage(1);
+    setFacultyPage(1);
+  }, [selectedOfferingId, recordSearch]);
+
+  // Paginated Slices (5 items per page across every list)
+  const pagedPrograms = useMemo(
+    () => paginateItems(filteredPrograms, programPage),
+    [filteredPrograms, programPage]
+  );
+  const pagedSemesters = useMemo(
+    () => paginateItems(orderedSemesters, semesterPage),
+    [orderedSemesters, semesterPage]
+  );
+  const pagedOfferings = useMemo(
+    () => paginateItems(termOfferings, coursePage),
+    [termOfferings, coursePage]
+  );
+  const pagedEnrollments = useMemo(
+    () => paginateItems(displayedEnrollments, studentPage),
+    [displayedEnrollments, studentPage]
+  );
+  const pagedProgramStudents = useMemo(
+    () => paginateItems(displayedProgramStudents, studentPage),
+    [displayedProgramStudents, studentPage]
+  );
+  const pagedInstructors = useMemo(
+    () => paginateItems(displayedInstructors, facultyPage),
+    [displayedInstructors, facultyPage]
+  );
+
+  // Scope Switch Handlers
+  const handleSelectProgram = (programId: number) => {
+    setSelectedProgramId(programId);
+    setSelectedOfferingId(null);
+    setRecordSearch("");
+    setImportResult(null);
+  };
+
+  const handleSelectSemester = (semesterId: number) => {
+    setSelectedSemesterId(semesterId);
+    setSelectedOfferingId(null);
+    setRecordSearch("");
+  };
+
+  // Modal Open Helpers
+  const openCreateProgramModal = () => {
+    setEditingProgram(null);
+    setProgramForm({
+      name: "",
+      code: "",
+      departmentId: departments[0]?.id || 0,
+      degreeType: "Bachelor of Science",
+      durationYears: 4,
+      isActive: true,
+    });
+    setShowProgramModal(true);
+  };
+
+  const openEditProgramModal = (program: Program) => {
+    setEditingProgram(program);
+    setProgramForm({
+      name: program.name,
+      code: program.code,
+      departmentId: program.departmentId,
+      degreeType: program.degreeType,
+      durationYears: program.durationYears,
+      isActive: program.isActive,
+    });
+    setShowProgramModal(true);
+  };
+
+  const openYearSemesterModal = () => {
+    setYearSemesterMode(academicYears.length === 0 ? "year" : "semester");
+    setSemesterForm((prev) => ({
+      ...prev,
+      academicYearId:
+        selectedSemester?.academicYearId ||
+        prev.academicYearId ||
+        academicYears[0]?.id ||
+        0,
+    }));
+    setShowYearSemesterModal(true);
+  };
+
+  const openAssignCourseModal = () => {
+    const targetYearId = selectedSemester?.academicYearId ?? academicYears[0]?.id;
+    const deptCourses = selectedProgram
+      ? programCourses.filter((c) => c.departmentId === selectedProgram.departmentId)
+      : courses;
+    const defaultCourseId = deptCourses[0]?.id || 0;
+    const deptInstructors = selectedProgram
+      ? allInstructors.filter((ins) => ins.departmentId === selectedProgram.departmentId)
+      : [];
+    const defaultInstructorId = deptInstructors[0]?.id || allInstructors[0]?.id || 0;
+
+    setEditingOffering(null);
+    setAssignmentForm({
+      courseId: defaultCourseId,
+      programId: selectedProgram ? String(selectedProgram.id) : "",
+      academicYearId: targetYearId ? String(targetYearId) : "",
+      semesterId: selectedSemesterId || semesters[0]?.id || 0,
+      studentYearLevel: "1",
+      instructorId: defaultInstructorId,
+      section: "A",
+      maxStudents: 50,
+      isActive: true,
+    });
+    setShowAssignmentModal(true);
+  };
+
+  const openEditAssignmentModal = (offering: CourseOffering) => {
+    const semObj = semesters.find((s) => s.id === offering.semesterId);
+    const yearId =
+      offering.academicYearId ?? semObj?.academicYearId ?? academicYears[0]?.id;
+
+    setEditingOffering(offering);
+    setAssignmentForm({
+      courseId: offering.courseId,
+      programId: offering.programId
+        ? String(offering.programId)
+        : selectedProgram
+          ? String(selectedProgram.id)
+          : "",
+      academicYearId: yearId ? String(yearId) : "",
+      semesterId: offering.semesterId,
+      studentYearLevel: offering.studentYearLevel ? String(offering.studentYearLevel) : "",
+      instructorId: offering.instructorId,
+      section: offering.section,
+      maxStudents: offering.maxStudents || 50,
+      isActive: offering.isActive,
+    });
+    setShowAssignmentModal(true);
+  };
+
+  const openEnrollStudentModal = () => {
+    setSelectedEnrollStudentId(availableStudentsToEnroll[0]?.id || 0);
+    setShowEnrollModal(true);
+  };
+
+  const openAddInstructorModal = () => {
+    setInstructorForm((prev) => ({
+      ...prev,
+      departmentId:
+        selectedProgram?.departmentId || prev.departmentId || departments[0]?.id || 0,
+    }));
+    setShowInstructorModal(true);
+  };
+
+  // Mutation Handlers
+  const handleSaveProgram = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSubmitting(true);
+      if (editingProgram) {
+        await academicApi.updateProgram(editingProgram.id, programForm);
+        toast.success("Degree program updated successfully");
+      } else {
+        const res = await academicApi.createProgram(programForm);
+        toast.success("Degree program created successfully");
+        if (res.data?.id) {
+          setSelectedProgramId(res.data.id);
+        }
+      }
+      setShowProgramModal(false);
+      setEditingProgram(null);
+      await loadFoundationData();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to save degree program"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateYear = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (todayIso && yearForm.startDate <= todayIso) {
+      toast.error("Academic years can only be created for future dates (start date must be after today)");
+      return;
+    }
+    if (yearForm.endDate <= yearForm.startDate) {
+      toast.error("Academic year end date must be after start date");
+      return;
+    }
+    try {
+      setSubmitting(true);
+      const res = await academicApi.createAcademicYear({ ...yearForm, isCurrent: false });
+      toast.success("Future academic year created successfully");
+      if (res.data?.id) {
+        setSemesterForm((prev) => ({ ...prev, academicYearId: res.data.id }));
+        setYearSemesterMode("semester");
+      } else {
+        setShowYearSemesterModal(false);
+      }
+      setYearForm({ name: "", startDate: "", endDate: "", isCurrent: false });
+      await loadFoundationData();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to create academic year"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateSemester = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (todayIso && semesterForm.startDate <= todayIso) {
+      toast.error("Semesters can only be created for future dates (start date must be after today)");
+      return;
+    }
+    if (semesterForm.endDate <= semesterForm.startDate) {
+      toast.error("Semester end date must be after start date");
+      return;
+    }
+    try {
+      setSubmitting(true);
+      const res = await academicApi.createSemester(semesterForm.academicYearId, {
+        ...semesterForm,
+        isCurrent: false,
+      });
+      toast.success("Future semester created successfully");
+      setShowYearSemesterModal(false);
+      if (res.data?.id) {
+        setSelectedSemesterId(res.data.id);
+      }
+      await loadFoundationData();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to create semester"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload: Partial<CourseOffering> = {
+      courseId: assignmentForm.courseId,
+      semesterId: assignmentForm.semesterId,
+      instructorId: assignmentForm.instructorId,
+      programId: assignmentForm.programId ? Number(assignmentForm.programId) : null,
+      studentYearLevel: assignmentForm.studentYearLevel
+        ? Number(assignmentForm.studentYearLevel)
+        : null,
+      section: assignmentForm.section.trim().toUpperCase(),
+      maxStudents: assignmentForm.maxStudents,
+      isActive: assignmentForm.isActive,
+    };
+
+    try {
+      setSubmitting(true);
+      let savedId: number | undefined;
+      if (editingOffering) {
+        const res = await academicApi.updateOffering(editingOffering.id, payload);
+        savedId = res.data?.id;
+        toast.success("Course assignment updated successfully");
+      } else {
+        const res = await academicApi.createOffering(payload);
+        savedId = res.data?.id;
+        toast.success("Course assigned successfully");
+      }
+
+      setShowAssignmentModal(false);
+      setEditingOffering(null);
+
+      if (payload.semesterId && payload.semesterId !== selectedSemesterId) {
+        setSelectedSemesterId(payload.semesterId);
+      }
+      if (selectedProgramId) {
+        await fetchProgramScopedOfferings(selectedProgramId, savedId ?? selectedOfferingId);
+        await fetchScopedRecords(selectedProgramId, savedId ?? selectedOfferingId);
+      }
+    } catch (err) {
+      toast.error(
+        getApiErrorMessage(
+          err,
+          editingOffering ? "Failed to update course assignment" : "Failed to create course assignment"
+        )
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleOfferingStatus = async (offering: CourseOffering) => {
+    try {
+      const nextStatus = !offering.isActive;
+      await academicApi.toggleOfferingStatus(offering.id, nextStatus);
+      toast.success(nextStatus ? "Course assignment activated" : "Course assignment deactivated");
+      if (selectedProgramId) {
+        await fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId);
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update course assignment status"));
+    }
+  };
+
+  const handleEnrollStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOffering || !selectedEnrollStudentId) return;
+
+    try {
+      setSubmitting(true);
+      await academicApi.enrollStudent(selectedEnrollStudentId, selectedOffering.id);
+      toast.success("Student enrolled in course assignment");
+      setShowEnrollModal(false);
+      if (selectedProgramId) {
+        await Promise.all([
+          fetchProgramScopedOfferings(selectedProgramId, selectedOffering.id),
+          fetchScopedRecords(selectedProgramId, selectedOffering.id),
+        ]);
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to enroll student"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDropEnrollment = async (enrollment: Enrollment) => {
+    try {
+      await academicApi.dropEnrollment(enrollment.id);
+      toast.success(`Dropped ${enrollment.studentName} from ${enrollment.courseCode}`);
+      if (selectedProgramId) {
+        await Promise.all([
+          fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
+          fetchScopedRecords(selectedProgramId, selectedOfferingId),
+        ]);
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to drop enrollment"));
+    }
+  };
+
+  const handleCreateInstructor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSubmitting(true);
+      await academicApi.createInstructor(instructorForm);
+      toast.success("Faculty instructor profile created successfully");
+      setShowInstructorModal(false);
+      await loadFoundationData();
+      if (selectedProgramId) {
+        await fetchScopedRecords(selectedProgramId, selectedOfferingId);
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to create instructor profile"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCsvImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile) {
+      toast.error("Please select a valid CSV file");
+      return;
+    }
+
+    try {
+      setImporting(true);
+      const res = await academicApi.importStudentsCsv(selectedFile, {
+        programId: selectedProgramId ?? undefined,
+        courseOfferingId:
+          selectedOffering && autoEnrollOnImport ? selectedOffering.id : undefined,
+      });
+      setImportResult(res.data);
+      if (res.data.successfulRecords > 0) {
+        toast.success(`Successfully imported ${res.data.successfulRecords} students`);
+        if (selectedProgramId) {
+          await Promise.all([
+            fetchProgramScopedOfferings(selectedProgramId, selectedOfferingId),
+            fetchScopedRecords(selectedProgramId, selectedOfferingId),
+          ]);
+        }
+      } else {
+        toast.error("CSV import completed with errors. Inspect row details below.");
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to process CSV file"));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const progCode = selectedProgram?.code || "program";
+    const csvContent =
+      "registrationNumber,firstName,lastName,email,programCode,yearOfStudy\n";
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `${progCode.toLowerCase()}_students_import_template.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // Date-based Term Status Badge
+  const renderTermBadge = (sem: Semester) => {
+    if (isSemesterActiveByDate(sem, todayIso)) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          Active Term
+        </span>
+      );
+    }
+    if (todayIso && sem.startDate > todayIso) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+          Scheduled
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+        Completed
+      </span>
+    );
+  };
+
+  const displayedStudentCount = selectedOffering
+    ? courseEnrollments.length
+    : programStudents.length;
+  const displayedFacultyCount = scopedInstructors.length;
+
+  const scopeBreadcrumb = selectedProgram
+    ? selectedOffering && selectedSemester
+      ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} → ${selectedOffering.courseCode} ${selectedOffering.courseName}`
+      : selectedSemester
+        ? `${selectedProgram.name} → ${selectedSemester.academicYearName || "Academic Year"} · ${selectedSemester.name} (All Program Records)`
+        : `${selectedProgram.name} (All Program Records)`
+    : "Select a Degree Program";
+
+  return (
+    <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
+      <div className="space-y-5">
+        {loadError && (
+          <Alert variant="destructive" className="bg-red-50 border-red-200 text-red-900">
+            <AlertCircle className="w-4 h-4" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{loadError}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={loadFoundationData}
+                className="h-7 text-xs bg-white border-red-200 text-red-700 hover:bg-red-50 gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {fullscreenList ? (
+          <AcademicHubFullScreenList
+            listType={fullscreenList}
+            onExit={() => setFullscreenList(null)}
+            formatDegreeType={formatDegreeType}
+            renderTermBadge={renderTermBadge}
+            selectedProgram={selectedProgram}
+            selectedSemester={selectedSemester}
+            selectedOffering={selectedOffering}
+            programSearch={programSearch}
+            setProgramSearch={setProgramSearch}
+            filteredPrograms={filteredPrograms}
+            orderedSemesters={orderedSemesters}
+            courseCountBySemester={courseCountBySemester}
+            termOfferings={termOfferings}
+            recordSearch={recordSearch}
+            setRecordSearch={setRecordSearch}
+            displayedEnrollments={displayedEnrollments}
+            displayedProgramStudents={displayedProgramStudents}
+            displayedInstructors={displayedInstructors}
+            programPage={programPage}
+            setProgramPage={setProgramPage}
+            semesterPage={semesterPage}
+            setSemesterPage={setSemesterPage}
+            coursePage={coursePage}
+            setCoursePage={setCoursePage}
+            studentPage={studentPage}
+            setStudentPage={setStudentPage}
+            facultyPage={facultyPage}
+            setFacultyPage={setFacultyPage}
+            onSelectProgramFromFullScreen={(id) => {
+              handleSelectProgram(id);
+              setFullscreenList(null);
+            }}
+            onOpenCreateProgram={openCreateProgramModal}
+            onOpenEditProgram={openEditProgramModal}
+            onSelectSemesterFromFullScreen={(id) => {
+              handleSelectSemester(id);
+              setFullscreenList(null);
+            }}
+            onOpenYearSemesterModal={openYearSemesterModal}
+            onSelectOfferingFromFullScreen={(id) => {
+              setSelectedOfferingId(id);
+              setRecordsTab("students");
+              setFullscreenList(null);
+            }}
+            onOpenAssignCourse={openAssignCourseModal}
+            onViewOffering={setViewingOffering}
+            onEditOffering={openEditAssignmentModal}
+            onToggleOfferingStatus={handleToggleOfferingStatus}
+            onOpenEnrollStudent={openEnrollStudentModal}
+            onDropEnrollment={handleDropEnrollment}
+            onOpenBulkImport={() => {
+              setRecordsTab("bulk-import");
+              setFullscreenList(null);
+            }}
+            onOpenAddInstructor={openAddInstructorModal}
+          />
+        ) : (
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
+            {/* LEFT SIDEBAR PANEL: Degree Programs Scope Selector (5 per page + Full Screen button) */}
+            <aside className="w-full lg:w-[295px] xl:w-[310px] shrink-0 lg:sticky lg:top-6 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">Degree Programs</h2>
+                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                      {programs.length}
+                    </span>
+                  </div>
+                </div>
+
+                <FullScreenToggleButton
+                  isFullScreen={false}
+                  onToggle={() => setFullscreenList("programs")}
+                  title="Open Degree Programs in Full Screen"
+                />
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={programSearch}
+                  onChange={(e) => setProgramSearch(e.target.value)}
+                  placeholder="Search programs or codes..."
+                  className="pl-9 h-9 bg-slate-50/70 border-slate-200 text-xs focus:bg-white"
+                />
+              </div>
+
+              {loading ? (
+                <div className="space-y-2.5">
+                  {[1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-24 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60"
+                    />
+                  ))}
+                </div>
+              ) : pagedPrograms.items.length === 0 ? (
+                <div className="py-8 px-3 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                  <p className="text-sm font-semibold text-slate-700">
+                    {programs.length === 0 ? "No Degree Programs Found" : "No Matching Programs"}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {pagedPrograms.items.map((p) => {
+                    const isSelected = p.id === selectedProgramId;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectProgram(p.id)}
+                        className={`w-full text-left rounded-xl p-3.5 border transition-all cursor-pointer ${
+                          isSelected
+                            ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
+                            : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                              isSelected
+                                ? "bg-blue-600 text-white"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {p.code}
+                          </span>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              p.isActive
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                            }`}
+                          >
+                            {p.isActive ? "Active" : "Inactive"}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900 mt-2 leading-snug">
+                          {p.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          {formatDegreeType(p.degreeType)} &middot; {p.durationYears}{" "}
+                          {p.durationYears === 1 ? "Year" : "Years"}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <ListPagination
+                compact={true}
+                currentPage={pagedPrograms.currentPage}
+                totalPages={pagedPrograms.totalPages}
+                totalItems={pagedPrograms.totalItems}
+                startIndex={pagedPrograms.startIndex}
+                endIndex={pagedPrograms.endIndex}
+                onPageChange={setProgramPage}
+              />
+
+              <Button
+                type="button"
+                onClick={openCreateProgramModal}
+                disabled={departments.length === 0}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10 rounded-xl shadow-xs gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                Add Program
+              </Button>
+            </aside>
+
+            {/* RIGHT WORKSPACE: Only shows menus ONCE a Degree Program is selected */}
+            <div className="flex-1 min-w-0 w-full space-y-5">
+              {loading ? (
+                <div className="space-y-4">
+                  {[1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-36 bg-white rounded-2xl border border-slate-200/80 animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : !selectedProgram ? (
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-12 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center mx-auto">
+                    <GraduationCap className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Select a Degree Program
+                  </h2>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Choose a degree program from the left panel to display its Academic Years &amp; Semesters, Course Assignments, Enrolled Students, and Faculty Records.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* STEP 1: Selected Degree Program Summary Header */}
+                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                            {selectedProgram.code}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              selectedProgram.isActive
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                selectedProgram.isActive ? "bg-emerald-500" : "bg-slate-400"
+                              }`}
+                            />
+                            {selectedProgram.isActive ? "Active" : "Inactive"}
+                          </span>
+                          <span className="text-xs font-medium text-slate-500">
+                            1. Degree Program
+                          </span>
+                        </div>
+
+                        <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-2">
+                          {selectedProgram.name}
+                        </h1>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {selectedProgram.departmentName ||
+                            `Department #${selectedProgram.departmentId}`}
+                          {selectedProgram.departmentCode
+                            ? ` (${selectedProgram.departmentCode})`
+                            : ""}{" "}
+                          &middot; {formatDegreeType(selectedProgram.degreeType)} &middot;{" "}
+                          {selectedProgram.durationYears}{" "}
+                          {selectedProgram.durationYears === 1 ? "Year" : "Years"} Duration
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => openEditProgramModal(selectedProgram)}
+                          className="bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 font-semibold text-xs h-9 gap-1.5"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          Edit Program
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => setSelectedProgramId(null)}
+                          title="Clear selected degree program"
+                          className="text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs h-9 gap-1"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* STEP 2: Select Academic Year & Semester (5 per page + Full Screen) */}
+                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                          2. Select Year &amp; Semester
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Choose an academic year and semester in {selectedProgram.name} to view its courses
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <FullScreenToggleButton
+                          isFullScreen={false}
+                          onToggle={() => setFullscreenList("semesters")}
+                          title="Open Year & Semester list in Full Screen"
+                        />
+                        <Button
+                          type="button"
+                          onClick={openYearSemesterModal}
+                          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-8 rounded-lg shadow-xs gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Year &amp; Semester
+                        </Button>
+                      </div>
+                    </div>
+
+                    {pagedSemesters.items.length === 0 ? (
+                      <div className="py-8 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-xs text-slate-500">
+                        No Academic Years or Semesters registered yet. Click &ldquo;+ Add Year &amp; Semester&rdquo; to schedule a future term.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                          {pagedSemesters.items.map((sem) => {
+                            const isSelected = sem.id === selectedSemesterId;
+                            const courseCount = courseCountBySemester.get(sem.id) || 0;
+                            return (
+                              <button
+                                key={sem.id}
+                                type="button"
+                                onClick={() => handleSelectSemester(sem.id)}
+                                className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
+                                    : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-medium text-slate-500">
+                                    {sem.academicYearName || `Year #${sem.academicYearId}`}
+                                  </span>
+                                  {renderTermBadge(sem)}
+                                </div>
+                                <p className="text-sm font-bold text-slate-900 mt-1.5">
+                                  {sem.name}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500 mt-1">
+                                  {sem.startDate} &rarr; {sem.endDate} &middot;{" "}
+                                  <span className="font-sans font-medium text-slate-600">
+                                    {courseCount} {courseCount === 1 ? "Course" : "Courses"}
+                                  </span>
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <ListPagination
+                          currentPage={pagedSemesters.currentPage}
+                          totalPages={pagedSemesters.totalPages}
+                          totalItems={pagedSemesters.totalItems}
+                          startIndex={pagedSemesters.startIndex}
+                          endIndex={pagedSemesters.endIndex}
+                          onPageChange={setSemesterPage}
+                        />
+                      </>
+                    )}
+                  </section>
+
+                  {/* STEP 3: Select Course Assignment (5 per page + Full Screen) */}
+                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                          3. Select Course
+                          {selectedSemester
+                            ? ` — ${selectedSemester.academicYearName || ""} · ${selectedSemester.name}`
+                            : ""}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Courses assigned in {selectedProgram.name} for the selected year and semester
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <FullScreenToggleButton
+                          isFullScreen={false}
+                          onToggle={() => setFullscreenList("courses")}
+                          title="Open Course Assignments in Full Screen"
+                        />
+                        <Button
+                          type="button"
+                          onClick={openAssignCourseModal}
+                          disabled={semesters.length === 0 || courses.length === 0}
+                          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-8 rounded-lg shadow-xs gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Assign Course
+                        </Button>
+                      </div>
+                    </div>
+
+                    {offeringsError && (
+                      <Alert variant="destructive" className="bg-red-50 border-red-200 text-red-900">
+                        <AlertCircle className="w-4 h-4" />
+                        <AlertDescription className="text-xs">{offeringsError}</AlertDescription>
+                      </Alert>
+                    )}
+
+                    {loadingOfferings ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {[1, 2].map((idx) => (
+                          <div
+                            key={idx}
+                            className="h-24 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60"
+                          />
+                        ))}
+                      </div>
+                    ) : pagedOfferings.items.length === 0 ? (
+                      <div className="py-8 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 space-y-2">
+                        <BookOpen className="w-7 h-7 text-slate-300 mx-auto" />
+                        <p className="text-xs font-semibold text-slate-700">
+                          No Course Assignments in {selectedProgram.code} for{" "}
+                          {selectedSemester?.name || "this term"}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Click &ldquo;+ Assign Course&rdquo; to assign a catalog subject to this program and semester.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {pagedOfferings.items.map((o) => {
+                            const isSelected = o.id === selectedOfferingId;
+                            const enrolledCount = o.enrolledStudentsCount || 0;
+                            return (
+                              <div
+                                key={o.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() =>
+                                  setSelectedOfferingId((prev) => (prev === o.id ? null : o.id))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setSelectedOfferingId((prev) => (prev === o.id ? null : o.id));
+                                  }
+                                }}
+                                className={`rounded-xl p-4 border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
+                                    : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-md ${
+                                        isSelected
+                                          ? "bg-blue-600 text-white"
+                                          : "bg-blue-50 text-blue-700 border border-blue-200"
+                                      }`}
+                                    >
+                                      {o.courseCode}
+                                    </span>
+                                    {!o.isActive && (
+                                      <Badge variant="secondary" className="text-[10px]">
+                                        Inactive
+                                      </Badge>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs text-slate-500 font-medium mr-1">
+                                      Section {o.section} &middot; {enrolledCount} /{" "}
+                                      {o.maxStudents}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      title="View Course Assignment Details"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setViewingOffering(o);
+                                      }}
+                                      className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-white/90 transition-colors"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Edit Course Assignment"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditAssignmentModal(o);
+                                      }}
+                                      className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-white/90 transition-colors"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={
+                                        o.isActive
+                                          ? "Deactivate Course Assignment"
+                                          : "Activate Course Assignment"
+                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleOfferingStatus(o);
+                                      }}
+                                      className={`p-1 rounded-md transition-colors ${
+                                        o.isActive
+                                          ? "text-slate-400 hover:text-amber-700 hover:bg-amber-50"
+                                          : "text-emerald-600 hover:bg-emerald-50"
+                                      }`}
+                                    >
+                                      <Power className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <p className="text-sm font-bold text-slate-900 mt-2.5">
+                                  {o.courseName}
+                                </p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  {o.studentYearLevel ? `Year ${o.studentYearLevel}` : "All Years"}{" "}
+                                  &middot; {enrolledCount}{" "}
+                                  {enrolledCount === 1 ? "Student" : "Students"} &middot;{" "}
+                                  {o.instructorName}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <ListPagination
+                          currentPage={pagedOfferings.currentPage}
+                          totalPages={pagedOfferings.totalPages}
+                          totalItems={pagedOfferings.totalItems}
+                          startIndex={pagedOfferings.startIndex}
+                          endIndex={pagedOfferings.endIndex}
+                          onPageChange={setCoursePage}
+                        />
+                      </>
+                    )}
+                  </section>
+
+                  {/* STEP 4: Scoped Students, Faculty & Bulk CSV Import (5 per page + Full Screen) */}
+                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-5">
+                    <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span className="font-semibold text-slate-700">
+                            4. Showing Students &amp; Faculty for:
+                          </span>
+                          <span className="font-semibold text-blue-700">{scopeBreadcrumb}</span>
+                        </div>
+                        <div className="text-xs text-slate-600 font-medium mt-1 flex flex-wrap items-center gap-3">
+                          <span>
+                            Students:{" "}
+                            <strong className="text-slate-900">{displayedStudentCount}</strong>
+                          </span>
+                          <span>
+                            Faculty:{" "}
+                            <strong className="text-slate-900">{displayedFacultyCount}</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      {selectedOffering && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSelectedOfferingId(null)}
+                          className="bg-white border-blue-200 text-blue-700 hover:bg-blue-50 text-xs h-8 shrink-0"
+                        >
+                          Show All in {selectedProgram.code}
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Pill Sub-Tabs */}
+                    <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl">
+                      {[
+                        { id: "students", label: "Student Records", icon: Users },
+                        { id: "instructors", label: "Faculty Records", icon: GraduationCap },
+                        { id: "bulk-import", label: "Bulk CSV Import", icon: FileSpreadsheet },
+                      ].map((tab) => {
+                        const Icon = tab.icon;
+                        const isActive = recordsTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setRecordsTab(tab.id as RecordsTab)}
+                            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                              isActive
+                                ? "bg-blue-600 text-white shadow-xs"
+                                : "text-slate-600 hover:text-blue-700 hover:bg-white/70"
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {recordsError && (
+                      <Alert variant="destructive" className="bg-red-50 border-red-200 text-red-900">
+                        <AlertCircle className="w-4 h-4" />
+                        <AlertDescription className="flex items-center justify-between gap-2 text-xs">
+                          <span>{recordsError}</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              selectedProgramId &&
+                              fetchScopedRecords(selectedProgramId, selectedOfferingId)
+                            }
+                            className="h-7 text-xs bg-white border-red-200 text-red-700"
+                          >
+                            Retry
+                          </Button>
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    {/* SUB-TAB A: STUDENT RECORDS (5 per page + Full Screen) */}
+                    {recordsTab === "students" && (
+                      <div className="space-y-4">
+                        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              {selectedOffering
+                                ? `Enrolled Students — ${selectedOffering.courseCode}`
+                                : `Program Students — ${selectedProgram.code}`}
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {selectedOffering
+                                ? `Students enrolled in ${selectedOffering.courseCode} (${selectedProgram.name}, ${selectedSemester?.academicYearName || ""} · ${selectedSemester?.name || ""})`
+                                : `Students registered in ${selectedProgram.name}`}
+                            </p>
+                            <StudentScopeBadges
+                              program={selectedProgram}
+                              semester={selectedSemester}
+                              offering={selectedOffering}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <Input
+                                value={recordSearch}
+                                onChange={(e) => setRecordSearch(e.target.value)}
+                                placeholder="Filter students..."
+                                className="pl-8 h-8 w-40 sm:w-44 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
+                              />
+                            </div>
+                            {selectedOffering && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={openEnrollStudentModal}
+                                className="h-8 text-xs border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold gap-1.5"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                Enroll Student
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              onClick={() => setRecordsTab("bulk-import")}
+                              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-8 gap-1.5"
+                            >
+                              <UploadCloud className="w-3.5 h-3.5" />
+                              Bulk Import Students
+                            </Button>
+                            <FullScreenToggleButton
+                              isFullScreen={false}
+                              onToggle={() => setFullscreenList("students")}
+                              title="Open Student Records in Full Screen"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+                          <table className="w-full text-left text-sm border-collapse bg-white">
+                            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                              <tr>
+                                <th className="py-3 px-4">Registration No</th>
+                                <th className="py-3 px-4">Student Name</th>
+                                <th className="py-3 px-4">Email Address</th>
+                                <th className="py-3 px-4">Year of Study</th>
+                                {selectedOffering && (
+                                  <th className="py-3 px-4 text-right">Action</th>
+                                )}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-xs">
+                              {loadingRecords ? (
+                                <tr>
+                                  <td
+                                    colSpan={selectedOffering ? 5 : 4}
+                                    className="py-10 text-center text-slate-400"
+                                  >
+                                    Loading scoped student records...
+                                  </td>
+                                </tr>
+                              ) : selectedOffering ? (
+                                pagedEnrollments.items.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                                      No students are actively enrolled in{" "}
+                                      <strong>{selectedOffering.courseCode}</strong> yet.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  pagedEnrollments.items.map((enr) => (
+                                    <tr
+                                      key={enr.id}
+                                      className="hover:bg-blue-50/35 transition-colors"
+                                    >
+                                      <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                                        {enr.studentRegistrationNumber}
+                                      </td>
+                                      <td className="py-3 px-4 font-semibold text-slate-900">
+                                        {enr.studentName}
+                                      </td>
+                                      <td className="py-3 px-4 font-mono text-slate-600">
+                                        {enr.studentEmail}
+                                      </td>
+                                      <td className="py-3 px-4 font-medium text-slate-700">
+                                        Year {enr.studentYearOfStudy || 1}
+                                      </td>
+                                      <td className="py-3 px-4 text-right">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          title="Drop Student Enrollment"
+                                          onClick={() => handleDropEnrollment(enr)}
+                                          className="h-7 px-2 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 gap-1"
+                                        >
+                                          <UserMinus className="w-3.5 h-3.5" />
+                                          Drop
+                                        </Button>
+                                      </td>
+                                    </tr>
+                                  ))
+                                )
+                              ) : pagedProgramStudents.items.length === 0 ? (
+                                <tr>
+                                  <td colSpan={4} className="py-10 text-center text-slate-500">
+                                    No students registered in{" "}
+                                    <strong>{selectedProgram.name}</strong> yet.
+                                  </td>
+                                </tr>
+                              ) : (
+                                pagedProgramStudents.items.map((st) => (
+                                  <tr
+                                    key={st.id}
+                                    className="hover:bg-blue-50/35 transition-colors"
+                                  >
+                                    <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                                      {st.registrationNumber}
+                                    </td>
+                                    <td className="py-3 px-4 font-semibold text-slate-900">
+                                      {st.userFullName}
+                                    </td>
+                                    <td className="py-3 px-4 font-mono text-slate-600">
+                                      {st.userEmail}
+                                    </td>
+                                    <td className="py-3 px-4 font-medium text-slate-700">
+                                      Year {st.yearOfStudy}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <ListPagination
+                          currentPage={
+                            selectedOffering
+                              ? pagedEnrollments.currentPage
+                              : pagedProgramStudents.currentPage
+                          }
+                          totalPages={
+                            selectedOffering
+                              ? pagedEnrollments.totalPages
+                              : pagedProgramStudents.totalPages
+                          }
+                          totalItems={
+                            selectedOffering
+                              ? pagedEnrollments.totalItems
+                              : pagedProgramStudents.totalItems
+                          }
+                          startIndex={
+                            selectedOffering
+                              ? pagedEnrollments.startIndex
+                              : pagedProgramStudents.startIndex
+                          }
+                          endIndex={
+                            selectedOffering
+                              ? pagedEnrollments.endIndex
+                              : pagedProgramStudents.endIndex
+                          }
+                          onPageChange={setStudentPage}
+                        />
+                      </div>
+                    )}
+
+                    {/* SUB-TAB B: FACULTY RECORDS (5 per page + Full Screen) */}
+                    {recordsTab === "instructors" && (
+                      <div className="space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              {selectedOffering
+                                ? `Assigned Faculty — ${selectedOffering.courseCode}`
+                                : `Department & Program Faculty — ${selectedProgram.code}`}
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {selectedOffering
+                                ? `Instructor assigned to ${selectedOffering.courseCode} (Section ${selectedOffering.section})`
+                                : `Teaching faculty associated with ${selectedProgram.departmentName || selectedProgram.name}`}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <Input
+                                value={recordSearch}
+                                onChange={(e) => setRecordSearch(e.target.value)}
+                                placeholder="Filter faculty..."
+                                className="pl-8 h-8 w-40 sm:w-44 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              onClick={openAddInstructorModal}
+                              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-8 gap-1.5"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Add Faculty Profile
+                            </Button>
+                            <FullScreenToggleButton
+                              isFullScreen={false}
+                              onToggle={() => setFullscreenList("instructors")}
+                              title="Open Faculty Records in Full Screen"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+                          <table className="w-full text-left text-sm border-collapse bg-white">
+                            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                              <tr>
+                                <th className="py-3 px-4">Employee ID</th>
+                                <th className="py-3 px-4">Faculty Name</th>
+                                <th className="py-3 px-4">Email Address</th>
+                                <th className="py-3 px-4">Department</th>
+                                <th className="py-3 px-4">Specialization</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-xs">
+                              {loadingRecords ? (
+                                <tr>
+                                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                                    Loading scoped faculty records...
+                                  </td>
+                                </tr>
+                              ) : pagedInstructors.items.length === 0 ? (
+                                <tr>
+                                  <td colSpan={5} className="py-10 text-center text-slate-500">
+                                    No faculty instructors found for this scope yet.
+                                  </td>
+                                </tr>
+                              ) : (
+                                pagedInstructors.items.map((ins) => (
+                                  <tr
+                                    key={ins.id}
+                                    className="hover:bg-blue-50/35 transition-colors"
+                                  >
+                                    <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                                      {ins.employeeId}
+                                    </td>
+                                    <td className="py-3 px-4 font-semibold text-slate-900">
+                                      {ins.userFullName}
+                                    </td>
+                                    <td className="py-3 px-4 font-mono text-slate-600">
+                                      {ins.userEmail}
+                                    </td>
+                                    <td className="py-3 px-4 font-medium text-slate-700">
+                                      {ins.departmentName || "Academic Dept"}
+                                    </td>
+                                    <td className="py-3 px-4 text-slate-600">
+                                      {ins.specialization || "General"}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <ListPagination
+                          currentPage={pagedInstructors.currentPage}
+                          totalPages={pagedInstructors.totalPages}
+                          totalItems={pagedInstructors.totalItems}
+                          startIndex={pagedInstructors.startIndex}
+                          endIndex={pagedInstructors.endIndex}
+                          onPageChange={setFacultyPage}
+                        />
+                      </div>
+                    )}
+
+                    {/* SUB-TAB C: BULK CSV IMPORT */}
+                    {recordsTab === "bulk-import" && (
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        <form
+                          onSubmit={handleCsvImport}
+                          className="bg-slate-50/70 rounded-xl border border-slate-200/80 p-5 space-y-4 lg:col-span-1"
+                        >
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                              <UploadCloud className="w-4 h-4 text-blue-600" />
+                              CSV Student Uploader
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-1">
+                              Scoped to{" "}
+                              <strong className="text-blue-700">
+                                {selectedProgram.code} — {selectedProgram.name}
+                              </strong>
+                            </p>
+                          </div>
+
+                          <div className="border-2 border-dashed border-blue-200 bg-white rounded-xl p-5 text-center hover:border-blue-400 transition-colors">
+                            <FileSpreadsheet className="w-9 h-9 text-blue-600 mx-auto mb-2" />
+                            <p className="text-xs font-semibold text-slate-800">
+                              Select Student CSV File
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              UTF-8 encoded .csv format
+                            </p>
+                            <input
+                              type="file"
+                              accept=".csv,text/csv"
+                              onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                              className="mt-3 block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                            />
+                          </div>
+
+                          {selectedFile && (
+                            <div className="text-xs text-blue-900 bg-blue-50 p-2.5 rounded-lg border border-blue-200">
+                              <span className="font-semibold text-blue-700">Selected:</span>{" "}
+                              {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+                            </div>
+                          )}
+
+                          {selectedOffering && (
+                            <label className="flex items-start gap-2 text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={autoEnrollOnImport}
+                                onChange={(e) => setAutoEnrollOnImport(e.target.checked)}
+                                className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span>
+                                Also enroll imported students into{" "}
+                                <strong>
+                                  {selectedOffering.courseCode} (Section {selectedOffering.section})
+                                </strong>
+                              </span>
+                            </label>
+                          )}
+
+                          <Button
+                            type="submit"
+                            disabled={!selectedFile || importing}
+                            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-9"
+                          >
+                            {importing ? "Processing CSV Batch..." : "Execute Bulk Import"}
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleDownloadSampleCsv}
+                            className="w-full border-blue-200 text-blue-700 hover:bg-blue-50 bg-white font-semibold text-xs h-9 gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download CSV Template
+                          </Button>
+                        </form>
+
+                        <div className="lg:col-span-2 space-y-4">
+                          <div className="bg-slate-50/70 rounded-xl border border-slate-200/80 p-5 space-y-3">
+                            <h4 className="text-sm font-bold text-slate-900">
+                              CSV Specification &amp; Validation Rules
+                            </h4>
+                            <p className="text-xs text-slate-600">
+                              Required CSV column headers in row 1:
+                            </p>
+                            <code className="block bg-white p-3 rounded-lg border border-blue-200 text-blue-900 font-mono text-xs font-semibold">
+                              registrationNumber,firstName,lastName,email,programCode,yearOfStudy
+                            </code>
+                            <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-600 pt-1">
+                              <li>
+                                <strong className="text-slate-900">registrationNumber:</strong>{" "}
+                                Unique student identifier (e.g. STU-2026-101).
+                              </li>
+                              <li>
+                                <strong className="text-slate-900">programCode:</strong> Must match
+                                the scoped program code{" "}
+                                <code className="text-blue-700 font-mono font-semibold">
+                                  {selectedProgram.code}
+                                </code>
+                                . Cross-program rows are rejected on the backend.
+                              </li>
+                              <li>
+                                <strong className="text-slate-900">email:</strong> Standard valid
+                                email. New user accounts are automatically provisioned with default
+                                password <code className="text-blue-700 font-mono">Student@123</code>
+                                .
+                              </li>
+                            </ul>
+                          </div>
+
+                          {importResult && (
+                            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                                <span className="font-bold text-slate-900 text-sm">
+                                  Import Execution Summary
+                                </span>
+                                <div className="flex gap-2">
+                                  <Badge variant="secondary">
+                                    Total: {importResult.totalRecords}
+                                  </Badge>
+                                  <Badge variant="success">
+                                    Success: {importResult.successfulRecords}
+                                  </Badge>
+                                  <Badge variant="destructive">
+                                    Failed: {importResult.failedRecords}
+                                  </Badge>
+                                </div>
+                              </div>
+
+                              {importResult.errors.length === 0 ? (
+                                <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-emerald-900 text-xs font-medium">
+                                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                                  <span>
+                                    All {importResult.successfulRecords} student records were
+                                    validated and imported with 0 errors.
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="overflow-x-auto rounded-lg border border-red-200 max-h-60 overflow-y-auto">
+                                  <table className="w-full text-left text-xs bg-white">
+                                    <thead className="bg-red-50 text-red-900 uppercase">
+                                      <tr>
+                                        <th className="p-2.5">Row</th>
+                                        <th className="p-2.5">Identifier</th>
+                                        <th className="p-2.5">Error Reason</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-red-100">
+                                      {importResult.errors.map((err, idx) => (
+                                        <tr key={idx} className="hover:bg-red-50/50">
+                                          <td className="p-2.5 font-bold text-red-700">
+                                            Line {err.rowNumber}
+                                          </td>
+                                          <td className="p-2.5 font-mono text-slate-800">
+                                            {err.identifier}
+                                          </td>
+                                          <td className="p-2.5 text-red-600 font-medium">
+                                            {err.message}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Modals */}
+        <ProgramModal
+          open={showProgramModal}
+          editingProgram={editingProgram}
+          form={programForm}
+          setForm={setProgramForm}
+          departments={departments}
+          submitting={submitting}
+          onClose={() => {
+            setShowProgramModal(false);
+            setEditingProgram(null);
+          }}
+          onSubmit={handleSaveProgram}
+        />
+
+        <YearSemesterModal
+          open={showYearSemesterModal}
+          mode={yearSemesterMode}
+          setMode={setYearSemesterMode}
+          minFutureDate={tomorrowIso}
+          academicYears={academicYears}
+          yearForm={yearForm}
+          setYearForm={setYearForm}
+          semesterForm={semesterForm}
+          setSemesterForm={setSemesterForm}
+          submitting={submitting}
+          onClose={() => setShowYearSemesterModal(false)}
+          onCreateYear={handleCreateYear}
+          onCreateSemester={handleCreateSemester}
+        />
+
+        <AssignmentModal
+          open={showAssignmentModal}
+          editingOffering={editingOffering}
+          form={assignmentForm}
+          setForm={setAssignmentForm}
+          courses={
+            selectedProgramId && assignmentForm.programId === String(selectedProgramId)
+              ? programCourses
+              : courses
+          }
+          programs={programs}
+          academicYears={academicYears}
+          semesters={semesters}
+          instructors={allInstructors}
+          submitting={submitting}
+          onClose={() => {
+            setShowAssignmentModal(false);
+            setEditingOffering(null);
+          }}
+          onSubmit={handleSaveAssignment}
+        />
+
+        <AssignmentDetailsModal
+          offering={viewingOffering}
+          semesters={semesters}
+          onClose={() => setViewingOffering(null)}
+          onEdit={openEditAssignmentModal}
+        />
+
+        <EnrollStudentModal
+          open={showEnrollModal}
+          offering={selectedOffering}
+          availableStudents={availableStudentsToEnroll}
+          selectedStudentId={selectedEnrollStudentId}
+          setSelectedStudentId={setSelectedEnrollStudentId}
+          submitting={submitting}
+          onClose={() => setShowEnrollModal(false)}
+          onSubmit={handleEnrollStudent}
+        />
+
+        <InstructorModal
+          open={showInstructorModal}
+          form={instructorForm}
+          setForm={setInstructorForm}
+          instructorUsers={instructorUsers}
+          departments={departments}
+          submitting={submitting}
+          onClose={() => setShowInstructorModal(false)}
+          onSubmit={handleCreateInstructor}
+        />
+      </div>
+    </DashboardShell>
+  );
+}
