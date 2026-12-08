@@ -65,9 +65,9 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success("User updated successfully", updatedUser));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable Long id) {
-        userService.deleteUser(id);
+    @PatchMapping("/{id}/deactivate")
+    public ResponseEntity<ApiResponse<Void>> deactivateUser(@PathVariable Long id) {
+        userService.deactivateUser(id);
         return ResponseEntity.ok(ApiResponse.success("User deactivated successfully", null));
     }
 }

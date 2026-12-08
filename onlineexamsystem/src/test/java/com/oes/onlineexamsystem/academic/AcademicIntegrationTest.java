@@ -65,6 +65,7 @@ class AcademicIntegrationTest {
 
         String code = "PHY" + System.currentTimeMillis() % 1000;
         DepartmentDto deptDto = DepartmentDto.builder()
+                .programId(1L)
                 .name("Physics Department " + code)
                 .code(code)
                 .description("Department of Physics & Astronomy")
@@ -85,6 +86,7 @@ class AcademicIntegrationTest {
         String studentToken = getAuthToken("student@college.edu");
 
         DepartmentDto deptDto = DepartmentDto.builder()
+                .programId(1L)
                 .name("Unauthorized Dept")
                 .code("UNAUTH")
                 .build();

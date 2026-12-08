@@ -74,6 +74,7 @@ interface AcademicHubFullScreenListProps {
   onSelectProgramFromFullScreen: (programId: number) => void;
   onOpenCreateProgram: () => void;
   onOpenEditProgram: (p: Program) => void;
+  onToggleProgramStatus: (p: Program) => void;
   onSelectSemesterFromFullScreen: (semesterId: number) => void;
   onOpenYearSemesterModal: () => void;
   onSelectOfferingFromFullScreen: (offeringId: number) => void;
@@ -119,6 +120,7 @@ export function AcademicHubFullScreenList({
   onSelectProgramFromFullScreen,
   onOpenCreateProgram,
   onOpenEditProgram,
+  onToggleProgramStatus,
   onSelectSemesterFromFullScreen,
   onOpenYearSemesterModal,
   onSelectOfferingFromFullScreen,
@@ -183,7 +185,6 @@ export function AcademicHubFullScreenList({
                 <tr>
                   <th className="py-3 px-4">Code</th>
                   <th className="py-3 px-4">Program Name</th>
-                  <th className="py-3 px-4">Department</th>
                   <th className="py-3 px-4">Degree Type</th>
                   <th className="py-3 px-4">Duration</th>
                   <th className="py-3 px-4">Status</th>
@@ -193,7 +194,7 @@ export function AcademicHubFullScreenList({
               <tbody className="divide-y divide-slate-100">
                 {pagedPrograms.items.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
                       No degree programs found.
                     </td>
                   </tr>
@@ -202,9 +203,6 @@ export function AcademicHubFullScreenList({
                     <tr key={p.id} className="hover:bg-blue-50/40 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-700">{p.code}</td>
                       <td className="py-3 px-4 font-semibold text-slate-900">{p.name}</td>
-                      <td className="py-3 px-4 text-slate-700">
-                        {p.departmentName || `Dept #${p.departmentId}`}
-                      </td>
                       <td className="py-3 px-4 text-slate-600">{formatDegreeType(p.degreeType)}</td>
                       <td className="py-3 px-4 text-slate-700 font-medium">
                         {p.durationYears} {p.durationYears === 1 ? "Year" : "Years"}
@@ -228,10 +226,25 @@ export function AcademicHubFullScreenList({
                           type="button"
                           size="sm"
                           variant="ghost"
+                          title="Edit program"
                           onClick={() => onOpenEditProgram(p)}
                           className="h-7 px-2 text-xs text-slate-600 hover:text-blue-700"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          title={p.isActive ? "Deactivate program" : "Activate program"}
+                          onClick={() => onToggleProgramStatus(p)}
+                          className={`h-7 px-2 text-xs ${
+                            p.isActive
+                              ? "text-slate-600 hover:text-red-700"
+                              : "text-emerald-600 hover:text-emerald-800"
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
                         </Button>
                       </td>
                     </tr>
@@ -659,7 +672,7 @@ export function AcademicHubFullScreenList({
                 <p className="text-xs text-slate-500">
                   {selectedOffering
                     ? `Instructor assigned to ${selectedOffering.courseCode} (Section ${selectedOffering.section})`
-                    : `Faculty scoped to ${selectedProgram?.departmentName || selectedProgram?.name}`}
+                    : `Faculty scoped to ${selectedProgram?.name || "selected program"}`}
                 </p>
               </div>
             </div>

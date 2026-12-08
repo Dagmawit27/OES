@@ -1,6 +1,10 @@
 package com.oes.onlineexamsystem.config;
 
+import com.oes.onlineexamsystem.academic.dto.AcademicYearDto;
+import com.oes.onlineexamsystem.academic.dto.CourseDto;
 import com.oes.onlineexamsystem.academic.dto.DepartmentDto;
+import com.oes.onlineexamsystem.academic.dto.ProgramDto;
+import com.oes.onlineexamsystem.academic.dto.SemesterDto;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
@@ -16,7 +20,9 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Configuration
 @EnableCaching
@@ -32,18 +38,45 @@ public class RedisCacheConfig {
                 .serializeKeysWith(SerializationPair.fromSerializer(RedisSerializer.string()))
                 .serializeValuesWith(SerializationPair.fromSerializer(RedisSerializer.json()));
 
-        JavaType departmentListType = objectMapper.getTypeFactory()
-                .constructCollectionType(List.class, DepartmentDto.class);
-        JavaType departmentType = objectMapper.constructType(DepartmentDto.class);
+        Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>();
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, ProgramDto.class, "programById", "programs");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, DepartmentDto.class, "departmentById", "departments", "departmentsByProgram");
+        registerDtoCaches(cacheConfigs, baseConfig, objectMapper, CourseDto.class, "courseById", "courses", "coursesByScope");
+        registerListCaches(cacheConfigs, baseConfig, objectMapper, AcademicYearDto.class, "academicYears");
+        registerListCaches(cacheConfigs, baseConfig, objectMapper, SemesterDto.class, "semesters", "semestersByAcademicYear");
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(baseConfig)
-                .withCacheConfiguration("departments", jsonCacheConfig(baseConfig, objectMapper, departmentListType))
-                .withCacheConfiguration("departmentById", jsonCacheConfig(baseConfig, objectMapper, departmentType))
+                .withInitialCacheConfigurations(cacheConfigs)
                 .build();
     }
 
     // Typed serializers avoid GenericJacksonJsonRedisSerializer failing on final collection types (e.g. List.toList()) and DevTools RestartClassLoader.
+    private void registerDtoCaches(
+            Map<String, RedisCacheConfiguration> cacheConfigs,
+            RedisCacheConfiguration baseConfig,
+            ObjectMapper objectMapper,
+            Class<?> dtoClass,
+            String byIdCacheName,
+            String... listCacheNames) {
+        JavaType singleType = objectMapper.constructType(dtoClass);
+        cacheConfigs.put(byIdCacheName, jsonCacheConfig(baseConfig, objectMapper, singleType));
+        registerListCaches(cacheConfigs, baseConfig, objectMapper, dtoClass, listCacheNames);
+    }
+
+    private void registerListCaches(
+            Map<String, RedisCacheConfiguration> cacheConfigs,
+            RedisCacheConfiguration baseConfig,
+            ObjectMapper objectMapper,
+            Class<?> dtoClass,
+            String... listCacheNames) {
+        JavaType listType = objectMapper.getTypeFactory().constructCollectionType(List.class, dtoClass);
+        RedisCacheConfiguration listConfig = jsonCacheConfig(baseConfig, objectMapper, listType);
+        for (String listCacheName : listCacheNames) {
+            cacheConfigs.put(listCacheName, listConfig);
+        }
+    }
+
     private RedisCacheConfiguration jsonCacheConfig(
             RedisCacheConfiguration baseConfig,
             ObjectMapper objectMapper,

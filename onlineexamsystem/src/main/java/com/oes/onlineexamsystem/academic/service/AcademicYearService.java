@@ -12,6 +12,11 @@ import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching; 
+
 import java.time.LocalDate;
 import java.util.List;
 
@@ -27,6 +32,7 @@ public class AcademicYearService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "academicYears", key = "'all'")
     public List<AcademicYearDto> getAllAcademicYears() {
         return academicYearRepository.findAll().stream()
                 .map(AcademicYearDto::fromEntity)
@@ -34,6 +40,7 @@ public class AcademicYearService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "semesters", key = "'all'")
     public List<SemesterDto> getAllSemesters() {
         return semesterRepository.findAll().stream()
                 .map(SemesterDto::fromEntity)
@@ -41,6 +48,11 @@ public class AcademicYearService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "academicYears", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true),
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true)
+    })
     public AcademicYearDto createAcademicYear(AcademicYearDto dto) {
         LocalDate today = LocalDate.now();
         if (!dto.getStartDate().isAfter(today)) {
@@ -64,6 +76,7 @@ public class AcademicYearService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "semestersByAcademicYear", key = "#academicYearId")
     public List<SemesterDto> getSemestersByAcademicYear(Long academicYearId) {
         return semesterRepository.findByAcademicYearId(academicYearId).stream()
                 .map(SemesterDto::fromEntity)
@@ -71,6 +84,10 @@ public class AcademicYearService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true)
+    })
     public SemesterDto createSemester(SemesterDto dto) {
         LocalDate today = LocalDate.now();
         if (!dto.getStartDate().isAfter(today)) {

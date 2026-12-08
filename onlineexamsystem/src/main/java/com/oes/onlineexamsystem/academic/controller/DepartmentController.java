@@ -22,8 +22,11 @@ public class DepartmentController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<DepartmentDto>>> getAllDepartments() {
-        List<DepartmentDto> departments = departmentService.getAllDepartments();
+    public ResponseEntity<ApiResponse<List<DepartmentDto>>> getAllDepartments(
+            @RequestParam(required = false) Long programId) {
+        List<DepartmentDto> departments = (programId != null)
+                ? departmentService.getDepartmentsByProgram(programId)
+                : departmentService.getAllDepartments();
         return ResponseEntity.ok(ApiResponse.success("Departments retrieved successfully", departments));
     }
 

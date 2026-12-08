@@ -136,6 +136,7 @@ export default function AdminAcademicHubPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showProgramModal, setShowProgramModal] = useState(false);
   const [editingProgram, setEditingProgram] = useState<Program | null>(null);
+  const [deactivatingProgram, setDeactivatingProgram] = useState<Program | null>(null);
   const [showYearSemesterModal, setShowYearSemesterModal] = useState(false);
   const [yearSemesterMode, setYearSemesterMode] = useState<"semester" | "year">("semester");
   const [showAssignmentModal, setShowAssignmentModal] = useState(false);
@@ -149,7 +150,6 @@ export default function AdminAcademicHubPage() {
   const [programForm, setProgramForm] = useState<ProgramFormState>({
     name: "",
     code: "",
-    departmentId: 0,
     degreeType: "Bachelor of Science",
     durationYears: 4,
     isActive: true,
@@ -254,13 +254,6 @@ export default function AdminAcademicHubPage() {
         }
       }
 
-      if (depts.length > 0) {
-        setProgramForm((prev) => ({
-          ...prev,
-          departmentId: prev.departmentId || depts[0].id,
-        }));
-      }
-
       if (years.length > 0) {
         setSemesterForm((prev) => ({
           ...prev,
@@ -316,13 +309,21 @@ export default function AdminAcademicHubPage() {
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
-        (p.departmentName && p.departmentName.toLowerCase().includes(q))
+        p.degreeType.toLowerCase().includes(q)
     );
   }, [programs, programSearch]);
 
   const selectedProgram = useMemo(
     () => programs.find((p) => p.id === selectedProgramId) || null,
     [programs, selectedProgramId]
+  );
+
+  const selectedProgramDepartments = useMemo(
+    () =>
+      selectedProgram
+        ? departments.filter((d) => d.programId === selectedProgram.id)
+        : [],
+    [departments, selectedProgram]
   );
 
   const selectedSemester = useMemo(
@@ -553,7 +554,6 @@ export default function AdminAcademicHubPage() {
     setProgramForm({
       name: "",
       code: "",
-      departmentId: departments[0]?.id || 0,
       degreeType: "Bachelor of Science",
       durationYears: 4,
       isActive: true,
@@ -566,7 +566,6 @@ export default function AdminAcademicHubPage() {
     setProgramForm({
       name: program.name,
       code: program.code,
-      departmentId: program.departmentId,
       degreeType: program.degreeType,
       durationYears: program.durationYears,
       isActive: program.isActive,
@@ -590,11 +589,12 @@ export default function AdminAcademicHubPage() {
   const openAssignCourseModal = () => {
     const targetYearId = selectedSemester?.academicYearId ?? academicYears[0]?.id;
     const deptCourses = selectedProgram
-      ? programCourses.filter((c) => c.departmentId === selectedProgram.departmentId)
+      ? programCourses.filter((c) => c.programId === selectedProgram.id)
       : courses;
     const defaultCourseId = deptCourses[0]?.id || 0;
+    const programDeptIds = new Set(selectedProgramDepartments.map((d) => d.id));
     const deptInstructors = selectedProgram
-      ? allInstructors.filter((ins) => ins.departmentId === selectedProgram.departmentId)
+      ? allInstructors.filter((ins) => programDeptIds.has(ins.departmentId))
       : [];
     const defaultInstructorId = deptInstructors[0]?.id || allInstructors[0]?.id || 0;
 
@@ -646,7 +646,7 @@ export default function AdminAcademicHubPage() {
     setInstructorForm((prev) => ({
       ...prev,
       departmentId:
-        selectedProgram?.departmentId || prev.departmentId || departments[0]?.id || 0,
+        selectedProgramDepartments[0]?.id || prev.departmentId || departments[0]?.id || 0,
     }));
     setShowInstructorModal(true);
   };
@@ -671,6 +671,45 @@ export default function AdminAcademicHubPage() {
       await loadFoundationData();
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to save degree program"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleProgramStatus = async (program: Program) => {
+    if (program.isActive) {
+      setDeactivatingProgram(program);
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await academicApi.updateProgram(program.id, {
+        name: program.name,
+        code: program.code,
+        degreeType: program.degreeType,
+        durationYears: program.durationYears,
+        isActive: true,
+      });
+      toast.success(`Degree program "${program.code}" activated`);
+      await loadFoundationData();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to activate degree program"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeactivateProgram = async () => {
+    if (!deactivatingProgram) return;
+    try {
+      setSubmitting(true);
+      await academicApi.deleteProgram(deactivatingProgram.id);
+      toast.success(`Degree program "${deactivatingProgram.code}" deactivated`);
+      setDeactivatingProgram(null);
+      await loadFoundationData();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to deactivate degree program"));
     } finally {
       setSubmitting(false);
     }
@@ -995,6 +1034,7 @@ export default function AdminAcademicHubPage() {
             }}
             onOpenCreateProgram={openCreateProgramModal}
             onOpenEditProgram={openEditProgramModal}
+            onToggleProgramStatus={handleToggleProgramStatus}
             onSelectSemesterFromFullScreen={(id) => {
               handleSelectSemester(id);
               setFullscreenList(null);
@@ -1124,7 +1164,6 @@ export default function AdminAcademicHubPage() {
               <Button
                 type="button"
                 onClick={openCreateProgramModal}
-                disabled={departments.length === 0}
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10 rounded-xl shadow-xs gap-1.5"
               >
                 <Plus className="w-4 h-4" />
@@ -1188,11 +1227,11 @@ export default function AdminAcademicHubPage() {
                           {selectedProgram.name}
                         </h1>
                         <p className="text-xs text-slate-500 mt-1">
-                          {selectedProgram.departmentName ||
-                            `Department #${selectedProgram.departmentId}`}
-                          {selectedProgram.departmentCode
-                            ? ` (${selectedProgram.departmentCode})`
-                            : ""}{" "}
+                          {selectedProgramDepartments.length > 0
+                            ? `${selectedProgramDepartments.length} ${
+                                selectedProgramDepartments.length === 1 ? "Department" : "Departments"
+                              }: ${selectedProgramDepartments.map((d) => d.code).join(", ")}`
+                            : "No departments created inside this program yet"}{" "}
                           &middot; {formatDegreeType(selectedProgram.degreeType)} &middot;{" "}
                           {selectedProgram.durationYears}{" "}
                           {selectedProgram.durationYears === 1 ? "Year" : "Years"} Duration
@@ -1208,6 +1247,20 @@ export default function AdminAcademicHubPage() {
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                           Edit Program
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleToggleProgramStatus(selectedProgram)}
+                          disabled={submitting}
+                          className={`bg-white font-semibold text-xs h-9 gap-1.5 ${
+                            selectedProgram.isActive
+                              ? "border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300"
+                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300"
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          {selectedProgram.isActive ? "Deactivate" : "Activate"}
                         </Button>
                         <Button
                           type="button"
@@ -1766,7 +1819,7 @@ export default function AdminAcademicHubPage() {
                             <p className="text-xs text-slate-500 mt-0.5">
                               {selectedOffering
                                 ? `Instructor assigned to ${selectedOffering.courseCode} (Section ${selectedOffering.section})`
-                                : `Teaching faculty associated with ${selectedProgram.departmentName || selectedProgram.name}`}
+                                : `Teaching faculty associated with ${selectedProgram.name}`}
                             </p>
                           </div>
 
@@ -2044,7 +2097,6 @@ export default function AdminAcademicHubPage() {
           editingProgram={editingProgram}
           form={programForm}
           setForm={setProgramForm}
-          departments={departments}
           submitting={submitting}
           onClose={() => {
             setShowProgramModal(false);
@@ -2119,6 +2171,51 @@ export default function AdminAcademicHubPage() {
           onClose={() => setShowInstructorModal(false)}
           onSubmit={handleCreateInstructor}
         />
+
+        {deactivatingProgram && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                  <Power className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Deactivate Degree Program
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Are you sure you want to deactivate {deactivatingProgram.code} —{" "}
+                    {deactivatingProgram.name}?
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                Deactivated programs are marked as Inactive and retained for existing records.
+                You can reactivate this program later via Edit Program or Activate.
+              </p>
+
+              <div className="flex items-center justify-end gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeactivatingProgram(null)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConfirmDeactivateProgram}
+                  disabled={submitting}
+                  className="bg-red-600 hover:bg-red-700 text-white font-semibold"
+                >
+                  {submitting ? "Deactivating..." : "Deactivate"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </DashboardShell>
   );

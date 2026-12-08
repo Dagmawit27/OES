@@ -2,27 +2,22 @@ package com.oes.onlineexamsystem.academic.dto;
 
 import com.oes.onlineexamsystem.academic.entity.Program;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-
+import java.io.Serializable;
 import java.time.Instant;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ProgramDto {
+public class ProgramDto implements Serializable {
+
+    private static final long serialVersionUID = 1L;
     private Long id;
-
-    @NotNull(message = "Department ID is required")
-    private Long departmentId;
-
-    private String departmentName;
-    private String departmentCode;
 
     @NotBlank(message = "Program name is required")
     private String name;
@@ -40,9 +35,6 @@ public class ProgramDto {
     public static ProgramDto fromEntity(Program program) {
         return ProgramDto.builder()
                 .id(program.getId())
-                .departmentId(program.getDepartment().getId())
-                .departmentName(program.getDepartment().getName())
-                .departmentCode(program.getDepartment().getCode())
                 .name(program.getName())
                 .code(program.getCode())
                 .degreeType(program.getDegreeType())

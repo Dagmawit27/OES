@@ -3,7 +3,6 @@ package com.oes.onlineexamsystem.academic.service;
 import com.oes.onlineexamsystem.academic.dto.CourseDto;
 import com.oes.onlineexamsystem.academic.entity.Course;
 import com.oes.onlineexamsystem.academic.entity.Department;
-import com.oes.onlineexamsystem.academic.entity.Program;
 import com.oes.onlineexamsystem.academic.repository.CourseRepository;
 import com.oes.onlineexamsystem.academic.repository.DepartmentRepository;
 import com.oes.onlineexamsystem.academic.repository.ProgramRepository;
@@ -12,6 +11,9 @@ import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import java.util.List;
 
 @Service
@@ -30,6 +32,7 @@ public class CourseService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "courses", key = "'all'")
     public List<CourseDto> getAllCourses() {
         return courseRepository.findAll().stream()
                 .map(CourseDto::fromEntity)
@@ -37,19 +40,26 @@ public class CourseService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(
+        value = "coursesByScope",
+        key = "#departmentId != null ? 'department_' + #departmentId + (#programId != null ? '_program_' + #programId : '') : (#programId != null ? 'program_' + #programId : 'all')"
+    )
     public List<CourseDto> getScopedCourses(Long departmentId, Long programId) {
-        if (programId != null) {
-            Program program = programRepository.findById(programId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Program", "id", programId));
-            return courseRepository.findByDepartmentId(program.getDepartment().getId()).stream()
+        if (departmentId != null) {
+            Department department = departmentRepository.findById(departmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", departmentId));
+            if (programId != null && !department.getProgram().getId().equals(programId)) {
+                return List.of();
+            }
+            return courseRepository.findByDepartmentId(departmentId).stream()
                     .map(CourseDto::fromEntity)
                     .toList();
         }
-        if (departmentId != null) {
-            if (!departmentRepository.existsById(departmentId)) {
-                throw new ResourceNotFoundException("Department", "id", departmentId);
+        if (programId != null) {
+            if (!programRepository.existsById(programId)) {
+                throw new ResourceNotFoundException("Program", "id", programId);
             }
-            return courseRepository.findByDepartmentId(departmentId).stream()
+            return courseRepository.findByDepartmentProgramId(programId).stream()
                     .map(CourseDto::fromEntity)
                     .toList();
         }
@@ -57,6 +67,7 @@ public class CourseService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "courseById", key = "#id")
     public CourseDto getCourseById(Long id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course", "id", id));
@@ -64,6 +75,11 @@ public class CourseService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courses", allEntries = true),
+        @CacheEvict(value = "coursesByScope", allEntries = true),
+        @CacheEvict(value = "courseById", allEntries = true)
+    })
     public CourseDto createCourse(CourseDto dto) {
         if (courseRepository.existsByCodeIgnoreCase(dto.getCode().trim())) {
             throw new DuplicateResourceException("Course", "code", dto.getCode());
@@ -85,9 +101,20 @@ public class CourseService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courses", allEntries = true),
+        @CacheEvict(value = "coursesByScope", allEntries = true),
+        @CacheEvict(value = "courseById", key = "#id")
+    })
     public CourseDto updateCourse(Long id, CourseDto dto) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course", "id", id));
+
+        if (!course.getDepartment().getId().equals(dto.getDepartmentId())) {
+            Department department = departmentRepository.findById(dto.getDepartmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", dto.getDepartmentId()));
+            course.setDepartment(department);
+        }
 
         course.setName(dto.getName().trim());
         course.setDescription(dto.getDescription());
@@ -102,6 +129,11 @@ public class CourseService {
     }
 
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "courses", allEntries = true),
+        @CacheEvict(value = "coursesByScope", allEntries = true),
+        @CacheEvict(value = "courseById", key = "#id")
+    })
     public void deactivateCourse(Long id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course", "id", id));

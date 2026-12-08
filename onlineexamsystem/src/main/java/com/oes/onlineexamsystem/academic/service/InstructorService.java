@@ -62,10 +62,11 @@ public class InstructorService {
                     : List.of();
         }
         if (programId != null) {
-            Program program = programRepository.findById(programId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Program", "id", programId));
+            if (!programRepository.existsById(programId)) {
+                throw new ResourceNotFoundException("Program", "id", programId);
+            }
             Map<Long, Instructor> scoped = new LinkedHashMap<>();
-            instructorRepository.findByDepartmentId(program.getDepartment().getId())
+            instructorRepository.findByDepartmentProgramId(programId)
                     .forEach(ins -> scoped.put(ins.getId(), ins));
             courseOfferingRepository.findScopedOfferings(programId, null).stream()
                     .map(CourseOffering::getInstructor)

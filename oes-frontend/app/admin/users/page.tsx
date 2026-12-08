@@ -10,23 +10,25 @@ import { apiClient } from "@/lib/api/client";
 import { User, RoleName, ApiResponse } from "@/types/auth";
 import {
   Users as UsersIcon,
-  UserPlus,
   CheckCircle2,
   AlertCircle,
   Shield,
   UserCheck,
   ShieldAlert,
   ChevronDown,
-  Filter,
   Plus,
   X,
-  Mail,
-  Phone,
-  Check,
+  Pencil,
+  PowerOff,
 } from "lucide-react";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { exportToCsv } from "@/lib/utils/exportCsv";
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  const axiosErr = err as { response?: { data?: { message?: string } } };
+  return axiosErr.response?.data?.message || fallback;
+}
 
 export default function UsersManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -34,24 +36,34 @@ export default function UsersManagementPage() {
   const [roleFilter, setRoleFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "board" | "list">("table");
 
   // Selection
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
-  // Pagination State - Default 20 as requested
+  // Pagination State - Default 20
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
 
-  // Form State
+  // Create / Edit Modal State
+  const [showModal, setShowModal] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
   const [selectedRole, setSelectedRole] = useState<RoleName>("ROLE_STUDENT");
-  const [error, setError] = useState<string | null>(null);
+  const [isActive, setIsActive] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Deactivate Confirmation Modal State
+  const [deactivateTargets, setDeactivateTargets] = useState<User[]>([]);
+  const [isDeactivating, setIsDeactivating] = useState(false);
+
+  // Feedback
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const fetchUsers = useCallback(async () => {
@@ -65,10 +77,13 @@ export default function UsersManagementPage() {
         },
       });
       if (res.data.success) {
-        setUsers(res.data.data.content);
+        const fetched = res.data.data.content;
+        setUsers(fetched);
+        setSelectedIds((prev) => prev.filter((id) => fetched.some((u) => u.id === id)));
       }
     } catch (err) {
       console.error(err);
+      setPageError(extractErrorMessage(err, "Failed to load users"));
     } finally {
       setIsLoading(false);
     }
@@ -78,34 +93,109 @@ export default function UsersManagementPage() {
     fetchUsers();
   }, [fetchUsers]);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setFirstName("");
+    setLastName("");
+    setEmail("");
+    setPassword("");
+    setPhone("");
+    setSelectedRole("ROLE_STUDENT");
+    setIsActive(true);
+    setModalError(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (user: User) => {
+    setEditingUser(user);
+    setFirstName(user.firstName);
+    setLastName(user.lastName);
+    setEmail(user.email);
+    setPassword("");
+    setPhone(user.phone || "");
+    setSelectedRole(user.roles[0] || "ROLE_STUDENT");
+    setIsActive(user.isActive);
+    setModalError(null);
+    setShowModal(true);
+  };
+
+  const closeFormModal = () => {
+    setShowModal(false);
+    setEditingUser(null);
+    setModalError(null);
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setModalError(null);
+    setPageError(null);
     setSuccess(null);
+    setIsSubmitting(true);
 
     try {
-      const res = await apiClient.post<ApiResponse<User>>("/users", {
-        firstName,
-        lastName,
-        email,
-        password,
-        phone,
-        roles: [selectedRole],
-      });
-
-      if (res.data.success) {
-        setSuccess(`User ${firstName} ${lastName} created successfully!`);
-        setShowModal(false);
-        setFirstName("");
-        setLastName("");
-        setEmail("");
-        setPassword("");
-        setPhone("");
-        fetchUsers();
+      if (editingUser) {
+        const res = await apiClient.put<ApiResponse<User>>(`/users/${editingUser.id}`, {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: phone.trim(),
+          isActive,
+          roles: [selectedRole],
+        });
+        if (res.data.success) {
+          setSuccess(`User ${firstName.trim()} ${lastName.trim()} updated successfully.`);
+          closeFormModal();
+          await fetchUsers();
+        }
+      } else {
+        const res = await apiClient.post<ApiResponse<User>>("/users", {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: email.trim(),
+          password,
+          phone: phone.trim(),
+          roles: [selectedRole],
+        });
+        if (res.data.success) {
+          setSuccess(`User ${firstName.trim()} ${lastName.trim()} created successfully.`);
+          closeFormModal();
+          await fetchUsers();
+        }
       }
-    } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { message?: string } } };
-      setError(axiosErr.response?.data?.message || "Failed to create user");
+    } catch (err) {
+      setModalError(
+        extractErrorMessage(err, editingUser ? "Failed to update user" : "Failed to create user")
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    const activeTargets = deactivateTargets.filter((u) => u.isActive);
+    if (activeTargets.length === 0) {
+      setDeactivateTargets([]);
+      return;
+    }
+
+    setPageError(null);
+    setSuccess(null);
+    setIsDeactivating(true);
+
+    try {
+      await Promise.all(activeTargets.map((u) => apiClient.patch(`/users/${u.id}/deactivate`)));
+      setSuccess(
+        activeTargets.length === 1
+          ? `User ${activeTargets[0].firstName} ${activeTargets[0].lastName} deactivated successfully.`
+          : `${activeTargets.length} users deactivated successfully.`
+      );
+      setDeactivateTargets([]);
+      setSelectedIds([]);
+      await fetchUsers();
+    } catch (err) {
+      setPageError(extractErrorMessage(err, "Failed to deactivate user(s)"));
+      setDeactivateTargets([]);
+    } finally {
+      setIsDeactivating(false);
     }
   };
 
@@ -134,6 +224,16 @@ export default function UsersManagementPage() {
   }, [filteredUsers, currentPage, pageSize]);
 
   const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
+
+  const selectedUsers = useMemo(
+    () => users.filter((u) => selectedIds.includes(u.id)),
+    [users, selectedIds]
+  );
+
+  const activeSelectedUsers = useMemo(
+    () => selectedUsers.filter((u) => u.isActive),
+    [selectedUsers]
+  );
 
   // Toggle selection
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -184,10 +284,62 @@ export default function UsersManagementPage() {
     return roles.map((r) => r.replace("ROLE_", "")).join(", ");
   };
 
+  const cornerSelectionActions =
+    selectedUsers.length > 0 ? (
+      <div className="inline-flex items-center gap-1.5 bg-blue-50/80 border border-blue-200 rounded-lg px-2 py-1">
+        <span className="text-[11px] font-semibold text-blue-800 px-1">
+          {selectedUsers.length} selected
+        </span>
+        {selectedUsers.length === 1 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => openEditModal(selectedUsers[0])}
+            title="Edit selected user"
+            aria-label="Edit selected user"
+            className="h-7 w-7 p-0 bg-white border-blue-200 text-blue-700 hover:bg-blue-100"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={activeSelectedUsers.length === 0}
+          onClick={() => setDeactivateTargets(activeSelectedUsers)}
+          title={
+            activeSelectedUsers.length === 0
+              ? "Selected user(s) already deactivated"
+              : selectedUsers.length === 1
+                ? "Deactivate selected user"
+                : `Deactivate ${activeSelectedUsers.length} selected users`
+          }
+          aria-label="Deactivate selected user(s)"
+          className="h-7 px-2 bg-white border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-45 gap-1"
+        >
+          <PowerOff className="w-3.5 h-3.5" />
+          {selectedUsers.length > 1 && (
+            <span className="text-[11px] font-semibold">({activeSelectedUsers.length})</span>
+          )}
+        </Button>
+        <button
+          type="button"
+          onClick={() => setSelectedIds([])}
+          title="Clear selection"
+          aria-label="Clear selection"
+          className="p-0.5 text-blue-600 hover:text-blue-900"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    ) : null;
+
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
       <div className="space-y-5">
-        {/* Header and Controls Toolbar matching design */}
+        {/* Header and Controls Toolbar */}
         <AdminPageToolbar
           title="Users"
           subtitle="Manage your team members and their account permissions here."
@@ -200,8 +352,9 @@ export default function UsersManagementPage() {
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           primaryActionLabel="Add User"
-          onPrimaryAction={() => setShowModal(true)}
+          onPrimaryAction={openCreateModal}
           onExport={handleExport}
+          extraActions={cornerSelectionActions}
           filterChips={
             <>
               {/* Role Filter Pill */}
@@ -228,7 +381,7 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              {/* Status / 2F Auth Filter Pill */}
+              {/* Status Filter Pill */}
               <div className="relative inline-flex items-center">
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
                   <ShieldAlert className="w-3.5 h-3.5 text-slate-600" />
@@ -250,7 +403,7 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              {/* Add filter dummy trigger button */}
+              {/* Reset Filter */}
               <button
                 type="button"
                 onClick={() => {
@@ -285,6 +438,13 @@ export default function UsersManagementPage() {
           </Alert>
         )}
 
+        {pageError && (
+          <Alert variant="destructive">
+            <AlertCircle className="w-4 h-4" />
+            <AlertDescription>{pageError}</AlertDescription>
+          </Alert>
+        )}
+
         {/* View Mode Switching: Table, Board, List */}
         {viewMode === "table" ? (
           /* White Background Table Container */
@@ -297,7 +457,9 @@ export default function UsersManagementPage() {
               <div className="py-20 text-center">
                 <UsersIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                 <h3 className="text-sm font-semibold text-slate-800">No users found</h3>
-                <p className="text-xs text-slate-500 mt-1">Try adjusting your search query or filters.</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Try adjusting your search query or filters.
+                </p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -329,11 +491,15 @@ export default function UsersManagementPage() {
                       return (
                         <tr
                           key={u.id}
-                          className={`hover:bg-slate-50/80 transition-colors ${
-                            isSelected ? "bg-blue-50/40" : "bg-white"
+                          onClick={() => handleToggleSelect(u.id)}
+                          className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                            isSelected ? "bg-blue-50/50" : "bg-white"
                           }`}
                         >
-                          <td className="py-3 px-4 w-10">
+                          <td
+                            className="py-3 px-4 w-10"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <input
                               type="checkbox"
                               aria-label={`Select ${u.firstName} ${u.lastName}`}
@@ -383,7 +549,7 @@ export default function UsersManagementPage() {
               </div>
             )}
 
-            {/* Pagination Controls with 1-20 default and 1-20, 1-50 filter */}
+            {/* Pagination Controls */}
             <AdminTablePagination
               currentPage={currentPage}
               totalPages={totalPages}
@@ -409,27 +575,43 @@ export default function UsersManagementPage() {
                       </span>
                     </div>
                     <div className="space-y-2">
-                      {roleUsers.map((u) => (
-                        <div
-                          key={u.id}
-                          className="bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs space-y-2"
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">
-                              {u.firstName.charAt(0)}
-                              {u.lastName.charAt(0)}
-                            </div>
-                            <div className="overflow-hidden">
-                              <div className="text-xs font-semibold text-slate-900 truncate">
-                                {u.firstName} {u.lastName}
+                      {roleUsers.map((u) => {
+                        const isSelected = selectedIds.includes(u.id);
+                        return (
+                          <div
+                            key={u.id}
+                            onClick={() => handleToggleSelect(u.id)}
+                            className={`bg-white p-3 rounded-lg border shadow-2xs space-y-2 cursor-pointer transition-colors ${
+                              isSelected
+                                ? "border-blue-400 ring-1 ring-blue-200 bg-blue-50/30"
+                                : "border-slate-200/80 hover:border-slate-300"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${u.firstName} ${u.lastName}`}
+                                checked={isSelected}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => handleToggleSelect(u.id)}
+                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                              />
+                              <div className="w-7 h-7 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">
+                                {u.firstName.charAt(0)}
+                                {u.lastName.charAt(0)}
                               </div>
-                              <div className="text-[8px] text-slate-500 font-mono truncate">
-                                {u.email}
+                              <div className="overflow-hidden">
+                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                  {u.firstName} {u.lastName}
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-mono truncate">
+                                  {u.email}
+                                </div>
                               </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                       {roleUsers.length === 0 && (
                         <div className="py-6 text-center text-xs text-slate-400">No members</div>
                       )}
@@ -442,28 +624,45 @@ export default function UsersManagementPage() {
         ) : (
           /* Compact List View */
           <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
-            {paginatedUsers.map((u) => (
-              <div key={u.id} className="p-4 flex items-center justify-between hover:bg-slate-50/60">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-800 flex items-center justify-center text-xs font-bold">
-                    {u.firstName.charAt(0)}
-                    {u.lastName.charAt(0)}
+            {paginatedUsers.map((u) => {
+              const isSelected = selectedIds.includes(u.id);
+              return (
+                <div
+                  key={u.id}
+                  onClick={() => handleToggleSelect(u.id)}
+                  className={`p-4 flex items-center justify-between cursor-pointer transition-colors ${
+                    isSelected ? "bg-blue-50/40" : "hover:bg-slate-50/60"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${u.firstName} ${u.lastName}`}
+                      checked={isSelected}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => handleToggleSelect(u.id)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-800 flex items-center justify-center text-xs font-bold">
+                      {u.firstName.charAt(0)}
+                      {u.lastName.charAt(0)}
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        {u.firstName} {u.lastName}
+                      </h4>
+                      <p className="text-[11px] text-slate-600 font-mono">{u.email}</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">
-                      {u.firstName} {u.lastName}
-                    </h4>
-                    <p className="text-[9px] text-slate-600 font-mono">{u.email}</p>
+                  <div className="flex items-center gap-3">
+                    <Badge variant={getBadgeVariant(u.roles)}>{formatRole(u.roles)}</Badge>
+                    <Badge variant={u.isActive ? "success" : "secondary"}>
+                      {u.isActive ? "Active" : "Disabled"}
+                    </Badge>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <Badge variant={getBadgeVariant(u.roles)}>{formatRole(u.roles)}</Badge>
-                  <Badge variant={u.isActive ? "success" : "secondary"}>
-                    {u.isActive ? "Active" : "Disabled"}
-                  </Badge>
-                </div>
-              </div>
-            ))}
+              );
+            })}
             <AdminTablePagination
               currentPage={currentPage}
               totalPages={totalPages}
@@ -476,23 +675,33 @@ export default function UsersManagementPage() {
           </div>
         )}
 
-        {/* User Provisioning Modal */}
+        {/* User Provisioning / Edit Modal */}
         {showModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Shield className="w-5 h-5 text-blue-600" />
-                Provision User Account
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-blue-600" />
+                  {editingUser ? "Update User Account" : "Provision User Account"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={closeFormModal}
+                  aria-label="Close modal"
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-              {error && (
+              {modalError && (
                 <Alert variant="destructive">
                   <AlertCircle className="w-4 h-4" />
-                  <AlertDescription>{error}</AlertDescription>
+                  <AlertDescription>{modalError}</AlertDescription>
                 </Alert>
               )}
 
-              <form onSubmit={handleCreateUser} className="space-y-4">
+              <form onSubmit={handleSaveUser} className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
@@ -527,22 +736,30 @@ export default function UsersManagementPage() {
                     placeholder="e.g. j.doe@college.edu"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    disabled={Boolean(editingUser)}
                     required
                   />
+                  {editingUser && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Email address cannot be changed after account creation.
+                    </p>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Initial Password
-                  </label>
-                  <Input
-                    type="password"
-                    placeholder="Minimum 6 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
+                {!editingUser && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Initial Password
+                    </label>
+                    <Input
+                      type="password"
+                      placeholder="Minimum 6 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -572,22 +789,89 @@ export default function UsersManagementPage() {
                   </div>
                 </div>
 
+                {editingUser && (
+                  <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isActive}
+                      onChange={(e) => setIsActive(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span className="text-sm font-medium text-slate-800">
+                      Account is Active
+                    </span>
+                  </label>
+                )}
+
                 <div className="flex items-center justify-end gap-3 pt-3">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      setShowModal(false);
-                      setError(null);
-                    }}
+                    onClick={closeFormModal}
+                    disabled={isSubmitting}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
-                    Provision Account
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                  >
+                    {isSubmitting
+                      ? "Saving..."
+                      : editingUser
+                        ? "Save Changes"
+                        : "Provision Account"}
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Deactivate Confirmation Modal */}
+        {deactivateTargets.length > 0 && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                  <PowerOff className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Deactivate {deactivateTargets.length === 1 ? "User" : "Users"}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    {deactivateTargets.length === 1
+                      ? `Are you sure you want to deactivate ${deactivateTargets[0].firstName} ${deactivateTargets[0].lastName} (${deactivateTargets[0].email})?`
+                      : `Are you sure you want to deactivate ${deactivateTargets.length} selected users?`}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                Deactivated accounts cannot sign in and active refresh tokens are revoked. You
+                can reactivate an account later by editing it.
+              </p>
+
+              <div className="flex items-center justify-end gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeactivateTargets([])}
+                  disabled={isDeactivating}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConfirmDeactivate}
+                  disabled={isDeactivating}
+                  className="bg-red-600 hover:bg-red-700 text-white font-semibold"
+                >
+                  {isDeactivating ? "Deactivating..." : "Deactivate"}
+                </Button>
+              </div>
             </div>
           </div>
         )}

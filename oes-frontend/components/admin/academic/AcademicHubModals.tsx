@@ -19,7 +19,6 @@ import { Edit2, ExternalLink, UserPlus, X } from "lucide-react";
 export interface ProgramFormState {
   name: string;
   code: string;
-  departmentId: number;
   degreeType: string;
   durationYears: number;
   isActive: boolean;
@@ -110,7 +109,6 @@ interface ProgramModalProps {
   editingProgram: Program | null;
   form: ProgramFormState;
   setForm: React.Dispatch<React.SetStateAction<ProgramFormState>>;
-  departments: Department[];
   submitting: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -121,7 +119,6 @@ export function ProgramModal({
   editingProgram,
   form,
   setForm,
-  departments,
   submitting,
   onClose,
   onSubmit,
@@ -135,7 +132,7 @@ export function ProgramModal({
         subtitle={
           editingProgram
             ? `Update academic metadata for ${editingProgram.code}`
-            : "Define degree code, name, and parent academic department"
+            : "Define degree code, name, degree type, and duration"
         }
         onClose={onClose}
       />
@@ -163,23 +160,6 @@ export function ProgramModal({
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             className="bg-white border-slate-300"
           />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-            Department
-          </label>
-          <select
-            value={form.departmentId}
-            onChange={(e) => setForm({ ...form, departmentId: Number(e.target.value) })}
-            className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            required
-          >
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.code} - {d.name}
-              </option>
-            ))}
-          </select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -511,7 +491,7 @@ export function AssignmentModal({
 
   const selectedModalProgram = programs.find((p) => String(p.id) === form.programId);
   const scopedCourses = selectedModalProgram
-    ? courses.filter((c) => c.departmentId === selectedModalProgram.departmentId)
+    ? courses.filter((c) => c.programId === selectedModalProgram.id)
     : courses;
 
   return (
@@ -538,12 +518,12 @@ export function AssignmentModal({
           </div>
           {scopedCourses.length === 0 ? (
             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              No courses exist yet for{" "}
-              <strong>{selectedModalProgram?.departmentName || "this department"}</strong>. Open{" "}
+              No courses exist yet for departments in{" "}
+              <strong>{selectedModalProgram?.name || "this program"}</strong>. Open{" "}
               <Link href="/admin/courses" className="underline font-semibold">
                 Manage Catalog
               </Link>{" "}
-              to add courses to this department first.
+              to add courses inside a department of this program first.
             </div>
           ) : (
             <select
@@ -571,7 +551,7 @@ export function AssignmentModal({
               const newProgId = e.target.value;
               const nextProgram = programs.find((p) => String(p.id) === newProgId);
               const nextCourses = nextProgram
-                ? courses.filter((c) => c.departmentId === nextProgram.departmentId)
+                ? courses.filter((c) => c.programId === nextProgram.id)
                 : courses;
               setForm({
                 ...form,
@@ -979,7 +959,7 @@ export function InstructorModal({
           >
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.code} - {d.name}
+                {d.code} - {d.name}{d.programCode ? ` (${d.programCode})` : ""}
               </option>
             ))}
           </select>

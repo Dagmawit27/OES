@@ -15,8 +15,10 @@ import {
 
 export const academicApi = {
   // Departments
-  async getDepartments(): Promise<ApiResponse<Department[]>> {
-    const response = await apiClient.get<ApiResponse<Department[]>>("/departments");
+  async getDepartments(programId?: number): Promise<ApiResponse<Department[]>> {
+    const response = await apiClient.get<ApiResponse<Department[]>>("/departments", {
+      params: programId !== undefined ? { programId } : undefined,
+    });
     return response.data;
   },
 

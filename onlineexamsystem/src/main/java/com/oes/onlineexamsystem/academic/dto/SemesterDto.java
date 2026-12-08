@@ -8,13 +8,16 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.time.LocalDate;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SemesterDto {
+public class SemesterDto implements Serializable {
+
+    private static final long serialVersionUID = 1L;
     private Long id;
 
     @NotNull(message = "Academic year ID is required")

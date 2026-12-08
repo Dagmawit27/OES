@@ -106,10 +106,10 @@ public class CourseOfferingService {
     }
 
     private void validateCourseBelongsToProgramDepartment(Course course, Program program) {
-        if (program != null && course.getDepartment() != null && program.getDepartment() != null
-                && !course.getDepartment().getId().equals(program.getDepartment().getId())) {
+        var courseProgram = course.getDepartment() != null ? course.getDepartment().getProgram() : null;
+        if (program != null && courseProgram != null && !courseProgram.getId().equals(program.getId())) {
             throw new BusinessRuleException(
-                    "Course '" + course.getCode() + "' belongs to department '" + course.getDepartment().getName()
+                    "Course '" + course.getCode() + "' belongs to program '" + courseProgram.getName()
                             + "' and cannot be assigned to program '" + program.getName() + "'"
             );
         }

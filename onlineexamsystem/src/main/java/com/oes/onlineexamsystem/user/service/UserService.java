@@ -136,11 +136,11 @@ public class UserService {
     }
 
     @Transactional
-    public void deleteUser(Long id) {
+    public void deactivateUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 
-        // Soft delete: deactivate user and revoke tokens
+        // Soft deactivate user and revoke refresh tokens
         user.setIsActive(false);
         userRepository.save(user);
         refreshTokenRepository.revokeAllTokensByUserId(user.getId());

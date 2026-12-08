@@ -26,6 +26,7 @@ interface AdminPageToolbarProps {
   primaryActionLabel: string;
   onPrimaryAction: () => void;
   onExport?: () => void;
+  extraActions?: React.ReactNode;
   filterChips?: React.ReactNode;
 }
 
@@ -40,6 +41,7 @@ export function AdminPageToolbar({
   primaryActionLabel,
   onPrimaryAction,
   onExport,
+  extraActions,
   filterChips,
 }: AdminPageToolbarProps) {
   const [showSearchInput, setShowSearchInput] = useState(Boolean(searchValue));
@@ -175,6 +177,9 @@ export function AdminPageToolbar({
               </div>
             )}
           </div>
+
+          {/* Contextual Corner Actions */}
+          {extraActions}
 
           {/* Export Button */}
           {onExport && (

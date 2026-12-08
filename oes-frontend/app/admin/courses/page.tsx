@@ -42,7 +42,7 @@ export default function CoursesPage() {
   // Form State
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [departmentId, setDepartmentId] = useState<number>(1);
+  const [departmentId, setDepartmentId] = useState<number>(0);
   const [credits, setCredits] = useState<number>(3);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +73,10 @@ export default function CoursesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!departmentId) {
+      setError("Please select a department for this course.");
+      return;
+    }
     setError(null);
     setSuccess(null);
 
@@ -107,10 +111,12 @@ export default function CoursesPage() {
         search === "" ||
         c.name.toLowerCase().includes(search.toLowerCase()) ||
         c.code.toLowerCase().includes(search.toLowerCase()) ||
-        (c.departmentName && c.departmentName.toLowerCase().includes(search.toLowerCase()));
+        (c.departmentName && c.departmentName.toLowerCase().includes(search.toLowerCase())) ||
+        (c.programName && c.programName.toLowerCase().includes(search.toLowerCase())) ||
+        (c.programCode && c.programCode.toLowerCase().includes(search.toLowerCase()));
 
       const matchesDept =
-        departmentFilter === "" || c.departmentName === departmentFilter;
+        departmentFilter === "" || String(c.departmentId) === departmentFilter;
 
       const matchesCredits =
         creditsFilter === "" || String(c.credits) === creditsFilter;
@@ -199,8 +205,8 @@ export default function CoursesPage() {
                   >
                     <option value="">All Departments</option>
                     {departments.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
+                      <option key={d.id} value={String(d.id)}>
+                        {d.name} ({d.code}){d.programCode ? ` — ${d.programCode}` : ""}
                       </option>
                     ))}
                   </select>
@@ -333,6 +339,11 @@ export default function CoursesPage() {
                           </td>
                           <td className="py-3 px-4 text-slate-700 text-xs font-medium">
                             {course.departmentName}
+                            {course.programCode ? (
+                              <span className="ml-1.5 text-[11px] text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded font-mono">
+                                {course.programCode}
+                              </span>
+                            ) : null}
                           </td>
                           <td className="py-3 px-4">
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200">
@@ -370,11 +381,14 @@ export default function CoursesPage() {
           /* Board View grouped by Department */
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {departments.map((dept) => {
-              const deptCourses = filteredCourses.filter((c) => c.departmentName === dept.name);
+              const deptCourses = filteredCourses.filter((c) => c.departmentId === dept.id);
               return (
                 <div key={dept.id} className="bg-slate-50/80 rounded-xl border border-slate-200 p-3 space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200 font-semibold text-xs text-slate-800">
-                    <span>{dept.name}</span>
+                    <span>
+                      {dept.name}
+                      {dept.programCode ? ` (${dept.programCode})` : ""}
+                    </span>
                     <span className="w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-600 flex items-center justify-center text-[10px]">
                       {deptCourses.length}
                     </span>
@@ -482,17 +496,27 @@ export default function CoursesPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
                     Department
                   </label>
-                  <select
-                    className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
-                    value={departmentId}
-                    onChange={(e) => setDepartmentId(Number(e.target.value))}
-                  >
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.code})
+                  {departments.length === 0 ? (
+                    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                      Create a Degree Program and Department first before adding courses.
+                    </div>
+                  ) : (
+                    <select
+                      className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+                      value={departmentId}
+                      onChange={(e) => setDepartmentId(Number(e.target.value))}
+                      required
+                    >
+                      <option value={0} disabled>
+                        Select a department...
                       </option>
-                    ))}
-                  </select>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.code}){d.programCode ? ` — ${d.programCode}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -529,7 +553,11 @@ export default function CoursesPage() {
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+                  <Button
+                    type="submit"
+                    disabled={departments.length === 0 || !departmentId}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                  >
                     Create Course
                   </Button>
                 </div>

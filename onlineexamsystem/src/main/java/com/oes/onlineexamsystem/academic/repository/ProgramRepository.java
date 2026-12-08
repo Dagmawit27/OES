@@ -11,6 +11,5 @@ import java.util.Optional;
 public interface ProgramRepository extends JpaRepository<Program, Long> {
     Optional<Program> findByCodeIgnoreCase(String code);
     boolean existsByCodeIgnoreCase(String code);
-    List<Program> findByDepartmentId(Long departmentId);
     List<Program> findAllByIsActiveTrue();
 }

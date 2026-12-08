@@ -14,4 +14,5 @@ public interface InstructorRepository extends JpaRepository<Instructor, Long> {
     boolean existsByEmployeeIdIgnoreCase(String employeeId);
     boolean existsByUserId(Long userId);
     List<Instructor> findByDepartmentId(Long departmentId);
+    List<Instructor> findByDepartmentProgramId(Long programId);
 }

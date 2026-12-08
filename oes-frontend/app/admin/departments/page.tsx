@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { academicApi } from "@/lib/api/academic";
-import { Department } from "@/types/academic";
+import { Department, Program } from "@/types/academic";
 import {
   Building2,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   Pencil,
   PowerOff,
   Power,
+  GraduationCap,
 } from "lucide-react";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
@@ -29,10 +31,22 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return axiosErr.response?.data?.message || fallback;
 }
 
+function formatProgramLabel(dept: Department, programs: Program[]): string {
+  if (dept.programCode || dept.programName) {
+    return dept.programCode && dept.programName
+      ? `${dept.programCode} — ${dept.programName}`
+      : dept.programName || dept.programCode || "";
+  }
+  const match = programs.find((p) => p.id === dept.programId);
+  return match ? `${match.code} — ${match.name}` : `Program #${dept.programId}`;
+}
+
 export default function DepartmentsPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [programFilter, setProgramFilter] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"table" | "board" | "list">("table");
 
@@ -46,6 +60,7 @@ export default function DepartmentsPage() {
   // Create / Edit Modal State
   const [showModal, setShowModal] = useState(false);
   const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
+  const [programId, setProgramId] = useState<number>(0);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
@@ -61,15 +76,21 @@ export default function DepartmentsPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const fetchDepartments = async () => {
+  const fetchData = async () => {
     setIsLoading(true);
     try {
-      const res = await academicApi.getDepartments();
-      if (res.success) {
-        setDepartments(res.data);
+      const [deptsRes, progsRes] = await Promise.all([
+        academicApi.getDepartments(),
+        academicApi.getPrograms(),
+      ]);
+      if (deptsRes.success) {
+        setDepartments(deptsRes.data);
         setSelectedIds((prev) =>
-          prev.filter((id) => res.data.some((dept) => dept.id === id))
+          prev.filter((id) => deptsRes.data.some((dept) => dept.id === id))
         );
+      }
+      if (progsRes.success) {
+        setPrograms(progsRes.data);
       }
     } catch (err) {
       console.error(err);
@@ -80,11 +101,17 @@ export default function DepartmentsPage() {
   };
 
   useEffect(() => {
-    fetchDepartments();
+    fetchData();
   }, []);
+
+  const selectablePrograms = useMemo(() => {
+    const active = programs.filter((p) => p.isActive);
+    return active.length > 0 ? active : programs;
+  }, [programs]);
 
   const openCreateModal = () => {
     setEditingDepartment(null);
+    setProgramId(selectablePrograms[0]?.id || 0);
     setCode("");
     setName("");
     setDescription("");
@@ -95,6 +122,7 @@ export default function DepartmentsPage() {
 
   const openEditModal = (dept: Department) => {
     setEditingDepartment(dept);
+    setProgramId(dept.programId || selectablePrograms[0]?.id || 0);
     setCode(dept.code);
     setName(dept.name);
     setDescription(dept.description || "");
@@ -111,6 +139,11 @@ export default function DepartmentsPage() {
 
   const handleSaveDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!programId) {
+      setModalError("Please select a degree program for this department.");
+      return;
+    }
+
     setModalError(null);
     setPageError(null);
     setSuccess(null);
@@ -119,6 +152,7 @@ export default function DepartmentsPage() {
     try {
       if (editingDepartment) {
         const res = await academicApi.updateDepartment(editingDepartment.id, {
+          programId,
           name: name.trim(),
           code: editingDepartment.code,
           description: description.trim(),
@@ -127,10 +161,11 @@ export default function DepartmentsPage() {
         if (res.success) {
           setSuccess(`Department "${res.data.name}" updated successfully.`);
           closeFormModal();
-          await fetchDepartments();
+          await fetchData();
         }
       } else {
         const res = await academicApi.createDepartment({
+          programId,
           name: name.trim(),
           code: code.trim().toUpperCase(),
           description: description.trim(),
@@ -139,7 +174,7 @@ export default function DepartmentsPage() {
         if (res.success) {
           setSuccess(`Department "${res.data.name}" created successfully.`);
           closeFormModal();
-          await fetchDepartments();
+          await fetchData();
         }
       }
     } catch (err) {
@@ -173,7 +208,7 @@ export default function DepartmentsPage() {
           : `${activeTargets.length} departments deactivated successfully.`
       );
       setDeactivateTargets([]);
-      await fetchDepartments();
+      await fetchData();
     } catch (err) {
       setPageError(extractErrorMessage(err, "Failed to deactivate department(s)"));
       setDeactivateTargets([]);
@@ -187,6 +222,7 @@ export default function DepartmentsPage() {
     setSuccess(null);
     try {
       const res = await academicApi.updateDepartment(dept.id, {
+        programId: dept.programId,
         name: dept.name,
         code: dept.code,
         description: dept.description || "",
@@ -194,7 +230,7 @@ export default function DepartmentsPage() {
       });
       if (res.success) {
         setSuccess(`Department "${dept.name}" activated successfully.`);
-        await fetchDepartments();
+        await fetchData();
       }
     } catch (err) {
       setPageError(extractErrorMessage(err, "Failed to activate department"));
@@ -203,21 +239,27 @@ export default function DepartmentsPage() {
 
   // Filtered list
   const filteredDepartments = useMemo(() => {
+    const q = search.toLowerCase();
     return departments.filter((d) => {
       const matchesSearch =
-        search === "" ||
-        d.name.toLowerCase().includes(search.toLowerCase()) ||
-        d.code.toLowerCase().includes(search.toLowerCase()) ||
-        (d.description && d.description.toLowerCase().includes(search.toLowerCase()));
+        q === "" ||
+        d.name.toLowerCase().includes(q) ||
+        d.code.toLowerCase().includes(q) ||
+        (d.programName && d.programName.toLowerCase().includes(q)) ||
+        (d.programCode && d.programCode.toLowerCase().includes(q)) ||
+        (d.description && d.description.toLowerCase().includes(q));
 
       const matchesStatus =
         statusFilter === "" ||
         (statusFilter === "active" && d.isActive) ||
         (statusFilter === "inactive" && !d.isActive);
 
-      return matchesSearch && matchesStatus;
+      const matchesProgram =
+        programFilter === "" || String(d.programId) === programFilter;
+
+      return matchesSearch && matchesStatus && matchesProgram;
     });
-  }, [departments, search, statusFilter]);
+  }, [departments, search, statusFilter, programFilter]);
 
   // Paginated list
   const paginatedDepartments = useMemo(() => {
@@ -256,6 +298,7 @@ export default function DepartmentsPage() {
       "departments_export",
       filteredDepartments.map((d) => ({
         ID: d.id,
+        Program: formatProgramLabel(d, programs),
         Code: d.code,
         Name: d.name,
         Description: d.description || "N/A",
@@ -263,6 +306,7 @@ export default function DepartmentsPage() {
       })),
       [
         { key: "ID", label: "ID" },
+        { key: "Program", label: "Program" },
         { key: "Code", label: "Department Code" },
         { key: "Name", label: "Department Name" },
         { key: "Description", label: "Description" },
@@ -271,60 +315,19 @@ export default function DepartmentsPage() {
     );
   };
 
-  const renderActionButtons = (dept: Department) => (
-    <div
-      className="flex items-center justify-end gap-1.5"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => openEditModal(dept)}
-        className="h-7 px-2.5 text-xs font-medium text-blue-700 border-blue-200 hover:bg-blue-50"
-      >
-        <Pencil className="w-3 h-3 mr-1" />
-        Edit
-      </Button>
-      {dept.isActive ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setDeactivateTargets([dept])}
-          className="h-7 px-2.5 text-xs font-medium text-red-700 border-red-200 hover:bg-red-50"
-        >
-          <PowerOff className="w-3 h-3 mr-1" />
-          Deactivate
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => handleActivateDepartment(dept)}
-          className="h-7 px-2.5 text-xs font-medium text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-        >
-          <Power className="w-3 h-3 mr-1" />
-          Activate
-        </Button>
-      )}
-    </div>
-  );
-
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
       <div className="space-y-5">
         {/* Header Toolbar */}
         <AdminPageToolbar
           title="Departments"
-          subtitle="Manage academic departments and faculty divisions across the college."
+          subtitle="Manage academic departments inside their assigned degree programs."
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
             setCurrentPage(1);
           }}
-          searchPlaceholder="Search departments..."
+          searchPlaceholder="Search departments or programs..."
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           primaryActionLabel="Add Department"
@@ -332,6 +335,31 @@ export default function DepartmentsPage() {
           onExport={handleExport}
           filterChips={
             <>
+              {/* Program Filter Pill */}
+              <div className="relative inline-flex items-center">
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
+                  <GraduationCap className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Program:</span>
+                  <select
+                    value={programFilter}
+                    onChange={(e) => {
+                      setProgramFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Filter departments by program"
+                    className="bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer pr-1 max-w-44"
+                  >
+                    <option value="">All Programs</option>
+                    {programs.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
+                </div>
+              </div>
+
               {/* Status Filter Pill */}
               <div className="relative inline-flex items-center">
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
@@ -358,15 +386,16 @@ export default function DepartmentsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (statusFilter || search) {
+                  if (statusFilter || programFilter || search) {
                     setStatusFilter("");
+                    setProgramFilter("");
                     setSearch("");
                     setCurrentPage(1);
                   }
                 }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1"
               >
-                {statusFilter || search ? (
+                {statusFilter || programFilter || search ? (
                   <span className="flex items-center gap-1 text-red-600 font-semibold">
                     <X className="w-3 h-3" /> Reset Filters
                   </span>
@@ -510,9 +539,9 @@ export default function DepartmentsPage() {
                       </th>
                       <th className="py-3 px-4">Code</th>
                       <th className="py-3 px-4">Department Name</th>
+                      <th className="py-3 px-4">Program</th>
                       <th className="py-3 px-4">Description</th>
                       <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -539,12 +568,15 @@ export default function DepartmentsPage() {
                             />
                           </td>
                           <td className="py-3 px-4">
-                            <span className="font-mono font-semibold text-[9px] text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
+                            <span className="font-mono font-semibold text-[11px] text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
                               {dept.code}
                             </span>
                           </td>
                           <td className="py-3 px-4 font-semibold text-slate-900">
                             {dept.name}
+                          </td>
+                          <td className="py-3 px-4 text-xs font-medium text-slate-700">
+                            {formatProgramLabel(dept, programs)}
                           </td>
                           <td className="py-3 px-4 text-slate-700 text-xs max-w-sm truncate font-medium">
                             {dept.description || "—"}
@@ -557,7 +589,6 @@ export default function DepartmentsPage() {
                               {dept.isActive ? "Active" : "Inactive"}
                             </Badge>
                           </td>
-                          <td className="py-3 px-4">{renderActionButtons(dept)}</td>
                         </tr>
                       );
                     })}
@@ -612,12 +643,12 @@ export default function DepartmentsPage() {
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">{dept.name}</h4>
+                    <p className="text-[11px] font-semibold text-blue-700 mt-0.5">
+                      {formatProgramLabel(dept, programs)}
+                    </p>
                     <p className="text-xs text-slate-600 mt-1 line-clamp-2">
                       {dept.description || "No description provided."}
                     </p>
-                  </div>
-                  <div className="pt-2 border-t border-slate-100">
-                    {renderActionButtons(dept)}
                   </div>
                 </div>
               );
@@ -651,7 +682,8 @@ export default function DepartmentsPage() {
                     <div>
                       <h4 className="text-sm font-semibold text-slate-900">{dept.name}</h4>
                       <p className="text-xs text-slate-600 truncate max-w-md">
-                        {dept.description || "—"}
+                        {formatProgramLabel(dept, programs)}
+                        {dept.description ? ` · ${dept.description}` : ""}
                       </p>
                     </div>
                   </div>
@@ -659,7 +691,6 @@ export default function DepartmentsPage() {
                     <Badge variant={dept.isActive ? "success" : "secondary"}>
                       {dept.isActive ? "Active" : "Inactive"}
                     </Badge>
-                    {renderActionButtons(dept)}
                   </div>
                 </div>
               );
@@ -702,84 +733,126 @@ export default function DepartmentsPage() {
                 </Alert>
               )}
 
-              <form onSubmit={handleSaveDepartment} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Department Code
-                  </label>
-                  <Input
-                    placeholder="e.g. CS"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    disabled={Boolean(editingDepartment)}
-                    required
-                  />
-                  {editingDepartment && (
+              {programs.length === 0 ? (
+                <div className="space-y-4">
+                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    A department can only be created inside an existing Degree Program. Create a
+                    program first in{" "}
+                    <Link href="/admin/academic" className="underline font-semibold">
+                      Academic Hub
+                    </Link>
+                    .
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="button" variant="outline" onClick={closeFormModal}>
+                      Close
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveDepartment} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Degree Program
+                    </label>
+                    <select
+                      value={programId}
+                      onChange={(e) => setProgramId(Number(e.target.value))}
+                      className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+                      required
+                    >
+                      <option value={0} disabled>
+                        Select a program...
+                      </option>
+                      {selectablePrograms.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Department code cannot be changed after creation.
+                      Departments belong exclusively to a single program and cannot be shared.
                     </p>
-                  )}
-                </div>
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Department Name
-                  </label>
-                  <Input
-                    placeholder="e.g. Computer Science"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Description
-                  </label>
-                  <Input
-                    placeholder="Department overview or division scope"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                  />
-                </div>
-
-                {editingDepartment && (
-                  <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={(e) => setIsActive(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Department Code
+                    </label>
+                    <Input
+                      placeholder="e.g. CS"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      disabled={Boolean(editingDepartment)}
+                      required
                     />
-                    <span className="text-sm font-medium text-slate-800">
-                      Department is Active
-                    </span>
-                  </label>
-                )}
+                    {editingDepartment && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Department code cannot be changed after creation.
+                      </p>
+                    )}
+                  </div>
 
-                <div className="flex items-center justify-end gap-3 pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={closeFormModal}
-                    disabled={isSubmitting}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
-                  >
-                    {isSubmitting
-                      ? "Saving..."
-                      : editingDepartment
-                        ? "Save Changes"
-                        : "Create Department"}
-                  </Button>
-                </div>
-              </form>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Department Name
+                    </label>
+                    <Input
+                      placeholder="e.g. Computer Science"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Description
+                    </label>
+                    <Input
+                      placeholder="Department overview or division scope"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                    />
+                  </div>
+
+                  {editingDepartment && (
+                    <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => setIsActive(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-slate-800">
+                        Department is Active
+                      </span>
+                    </label>
+                  )}
+
+                  <div className="flex items-center justify-end gap-3 pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={closeFormModal}
+                      disabled={isSubmitting}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={isSubmitting || !programId}
+                      className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                    >
+                      {isSubmitting
+                        ? "Saving..."
+                        : editingDepartment
+                          ? "Save Changes"
+                          : "Create Department"}
+                    </Button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         )}

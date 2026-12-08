@@ -8,19 +8,24 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.time.Instant;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CourseDto {
+public class CourseDto implements Serializable {
+    private static final long serialVersionUID = 1L;
     private Long id;
 
     @NotNull(message = "Department ID is required")
     private Long departmentId;
 
     private String departmentName;
+    private Long programId;
+    private String programName;
+    private String programCode;
 
     @NotBlank(message = "Course name is required")
     private String name;
@@ -34,10 +39,15 @@ public class CourseDto {
     private Instant createdAt;
 
     public static CourseDto fromEntity(Course course) {
+        var dept = course.getDepartment();
+        var program = dept != null ? dept.getProgram() : null;
         return CourseDto.builder()
                 .id(course.getId())
-                .departmentId(course.getDepartment().getId())
-                .departmentName(course.getDepartment().getName())
+                .departmentId(dept != null ? dept.getId() : null)
+                .departmentName(dept != null ? dept.getName() : null)
+                .programId(program != null ? program.getId() : null)
+                .programName(program != null ? program.getName() : null)
+                .programCode(program != null ? program.getCode() : null)
                 .name(course.getName())
                 .code(course.getCode())
                 .description(course.getDescription())

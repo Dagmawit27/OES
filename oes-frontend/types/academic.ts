@@ -1,5 +1,8 @@
 export interface Department {
   id: number;
+  programId: number;
+  programName?: string;
+  programCode?: string;
   name: string;
   code: string;
   description?: string;
@@ -9,9 +12,6 @@ export interface Department {
 
 export interface Program {
   id: number;
-  departmentId: number;
-  departmentName?: string;
-  departmentCode?: string;
   name: string;
   code: string;
   degreeType: string;
@@ -42,6 +42,9 @@ export interface Course {
   id: number;
   departmentId: number;
   departmentName?: string;
+  programId?: number;
+  programName?: string;
+  programCode?: string;
   name: string;
   code: string;
   description?: string;
