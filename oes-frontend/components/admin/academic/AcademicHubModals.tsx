@@ -541,7 +541,8 @@ export function AssignmentModal({
     : selectedModalProgram && programDeptIds.size > 0
       ? instructors.filter((ins) => programDeptIds.has(ins.departmentId))
       : instructors;
-  const selectableInstructors = scopedInstructors.length > 0 ? scopedInstructors : instructors;
+  const scopedInstructorIds = new Set(scopedInstructors.map((ins) => ins.id));
+  const otherInstructors = instructors.filter((ins) => !scopedInstructorIds.has(ins.id));
 
   return (
     <ModalBackdrop maxWidth="max-w-lg">
@@ -611,6 +612,7 @@ export function AssignmentModal({
                 ...form,
                 programId: newProgId,
                 courseId: nextCourses[0]?.id || 0,
+                instructorId: 0,
               });
             }}
             className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -709,19 +711,41 @@ export function AssignmentModal({
             Assigned Instructor
           </label>
           <select
-            value={form.instructorId}
-            onChange={(e) => setForm({ ...form, instructorId: Number(e.target.value) })}
+            value={form.instructorId || ""}
+            onChange={(e) =>
+              setForm({ ...form, instructorId: e.target.value ? Number(e.target.value) : 0 })
+            }
             className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             required
           >
-            {selectableInstructors.length === 0 ? (
+            {instructors.length === 0 ? (
               <option value="">No faculty instructors registered</option>
             ) : (
-              selectableInstructors.map((ins) => (
-                <option key={ins.id} value={ins.id}>
-                  {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
-                </option>
-              ))
+              <>
+                <option value="">-- Select Instructor for This Course --</option>
+                {scopedInstructors.length > 0 && (
+                  <optgroup label="Department / Program Faculty">
+                    {scopedInstructors.map((ins) => (
+                      <option key={ins.id} value={ins.id}>
+                        {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherInstructors.length > 0 && (
+                  <optgroup
+                    label={
+                      scopedInstructors.length > 0 ? "Other Departments" : "All Registered Faculty"
+                    }
+                  >
+                    {otherInstructors.map((ins) => (
+                      <option key={ins.id} value={ins.id}>
+                        {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </>
             )}
           </select>
         </div>

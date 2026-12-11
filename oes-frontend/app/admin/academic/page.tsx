@@ -680,13 +680,6 @@ export default function AdminAcademicHubPage() {
         ? programCourses.filter((c) => c.programId === selectedProgram.id)
         : courses;
     const defaultCourseId = deptCourses[0]?.id || 0;
-    const programDeptIds = new Set(selectedProgramDepartments.map((d) => d.id));
-    const deptInstructors = selectedDepartmentId
-      ? allInstructors.filter((ins) => ins.departmentId === selectedDepartmentId)
-      : selectedProgram
-        ? allInstructors.filter((ins) => programDeptIds.has(ins.departmentId))
-        : [];
-    const defaultInstructorId = deptInstructors[0]?.id || allInstructors[0]?.id || 0;
 
     setEditingOffering(null);
     setAssignmentForm({
@@ -695,7 +688,7 @@ export default function AdminAcademicHubPage() {
       academicYearId: targetYearId ? String(targetYearId) : "",
       semesterId: selectedSemesterId || semesters[0]?.id || 0,
       studentYearLevel: "1",
-      instructorId: defaultInstructorId,
+      instructorId: 0,
       section: "A",
       maxStudents: 50,
       isActive: true,
@@ -882,6 +875,14 @@ export default function AdminAcademicHubPage() {
 
   const handleSaveAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!assignmentForm.courseId) {
+      toast.error("Please select a course from the catalog");
+      return;
+    }
+    if (!assignmentForm.instructorId) {
+      toast.error("Please select an instructor for this course");
+      return;
+    }
     const payload: Partial<CourseOffering> = {
       courseId: assignmentForm.courseId,
       semesterId: assignmentForm.semesterId,
