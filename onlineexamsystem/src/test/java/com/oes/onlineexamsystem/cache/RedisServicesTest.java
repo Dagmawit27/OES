@@ -1,5 +1,8 @@
 package com.oes.onlineexamsystem.cache;
 
+import com.oes.onlineexamsystem.academic.dto.AcademicYearDto;
+import com.oes.onlineexamsystem.academic.dto.CourseOfferingDto;
+import com.oes.onlineexamsystem.academic.dto.SemesterDto;
 import com.oes.onlineexamsystem.academic.entity.Student;
 import com.oes.onlineexamsystem.auth.dto.CachedUserAuth;
 import com.oes.onlineexamsystem.auth.security.TokenBlacklistService;
@@ -148,6 +151,64 @@ class RedisServicesTest {
         assertNotNull(examDecoded);
         assertEquals("Midterm", examDecoded.getTitle());
         assertEquals(ExamStatus.APPROVED, examDecoded.getStatus());
+
+        JacksonJsonRedisSerializer<AcademicYearDto> yearSerializer =
+                new JacksonJsonRedisSerializer<>(objectMapper, objectMapper.constructType(AcademicYearDto.class));
+        AcademicYearDto yearDto = AcademicYearDto.builder()
+                .id(2L)
+                .name("2026/2027")
+                .startDate(java.time.LocalDate.of(2026, 9, 1))
+                .endDate(java.time.LocalDate.of(2027, 6, 30))
+                .isCurrent(true)
+                .isActive(true)
+                .build();
+        AcademicYearDto yearDecoded = yearSerializer.deserialize(yearSerializer.serialize(yearDto));
+        assertNotNull(yearDecoded);
+        assertEquals("2026/2027", yearDecoded.getName());
+        assertTrue(Boolean.TRUE.equals(yearDecoded.getIsActive()));
+
+        JacksonJsonRedisSerializer<SemesterDto> semesterSerializer =
+                new JacksonJsonRedisSerializer<>(objectMapper, objectMapper.constructType(SemesterDto.class));
+        SemesterDto semesterDto = SemesterDto.builder()
+                .id(4L)
+                .academicYearId(2L)
+                .academicYearName("2026/2027")
+                .name("Semester 1")
+                .semesterNumber(1)
+                .startDate(java.time.LocalDate.of(2026, 9, 1))
+                .endDate(java.time.LocalDate.of(2027, 1, 31))
+                .isCurrent(true)
+                .isActive(true)
+                .build();
+        SemesterDto semesterDecoded = semesterSerializer.deserialize(semesterSerializer.serialize(semesterDto));
+        assertNotNull(semesterDecoded);
+        assertEquals("Semester 1", semesterDecoded.getName());
+        assertTrue(Boolean.TRUE.equals(semesterDecoded.getIsActive()));
+
+        JacksonJsonRedisSerializer<CourseOfferingDto> offeringSerializer =
+                new JacksonJsonRedisSerializer<>(objectMapper, objectMapper.constructType(CourseOfferingDto.class));
+        CourseOfferingDto offeringDto = CourseOfferingDto.builder()
+                .id(9L)
+                .courseId(3L)
+                .courseCode("CS202")
+                .courseName("Database Systems")
+                .semesterId(4L)
+                .semesterName("Semester 1")
+                .academicYearId(2L)
+                .academicYearName("2026/2027")
+                .programId(1L)
+                .programName("BSc Computer Science")
+                .departmentId(1L)
+                .departmentName("Computing")
+                .studentYearLevel(2)
+                .section("A")
+                .enrolledStudentsCount(42L)
+                .isActive(true)
+                .build();
+        CourseOfferingDto offeringDecoded = offeringSerializer.deserialize(offeringSerializer.serialize(offeringDto));
+        assertNotNull(offeringDecoded);
+        assertEquals("CS202", offeringDecoded.getCourseCode());
+        assertEquals(42L, offeringDecoded.getEnrolledStudentsCount());
     }
 
     @Test

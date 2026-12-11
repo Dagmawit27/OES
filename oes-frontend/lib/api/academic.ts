@@ -11,6 +11,9 @@ import {
   Student,
   Instructor,
   BulkImportResult,
+  EligibleStudent,
+  BulkEnrollmentRequest,
+  BulkEnrollmentResult,
 } from "@/types/academic";
 
 export const academicApi = {
@@ -74,6 +77,20 @@ export const academicApi = {
     return response.data;
   },
 
+  async updateAcademicYear(id: number, data: Partial<AcademicYear>): Promise<ApiResponse<AcademicYear>> {
+    const response = await apiClient.put<ApiResponse<AcademicYear>>(`/academic-years/${id}`, data);
+    return response.data;
+  },
+
+  async toggleAcademicYearStatus(id: number, isActive?: boolean): Promise<ApiResponse<AcademicYear>> {
+    const response = await apiClient.patch<ApiResponse<AcademicYear>>(
+      `/academic-years/${id}/status`,
+      null,
+      { params: isActive !== undefined ? { isActive } : {} }
+    );
+    return response.data;
+  },
+
   async getAllSemesters(): Promise<ApiResponse<Semester[]>> {
     const response = await apiClient.get<ApiResponse<Semester[]>>("/academic-years/semesters");
     return response.data;
@@ -86,6 +103,20 @@ export const academicApi = {
 
   async createSemester(yearId: number, data: Partial<Semester>): Promise<ApiResponse<Semester>> {
     const response = await apiClient.post<ApiResponse<Semester>>(`/academic-years/${yearId}/semesters`, data);
+    return response.data;
+  },
+
+  async updateSemester(id: number, data: Partial<Semester>): Promise<ApiResponse<Semester>> {
+    const response = await apiClient.put<ApiResponse<Semester>>(`/academic-years/semesters/${id}`, data);
+    return response.data;
+  },
+
+  async toggleSemesterStatus(id: number, isActive?: boolean): Promise<ApiResponse<Semester>> {
+    const response = await apiClient.patch<ApiResponse<Semester>>(
+      `/academic-years/semesters/${id}/status`,
+      null,
+      { params: isActive !== undefined ? { isActive } : {} }
+    );
     return response.data;
   },
 
@@ -132,8 +163,10 @@ export const academicApi = {
     return response.data;
   },
 
-  async getOfferingEnrolledStudents(offeringId: number): Promise<ApiResponse<Enrollment[]>> {
-    const response = await apiClient.get<ApiResponse<Enrollment[]>>(`/course-offerings/${offeringId}/students`);
+  async getOfferingEnrolledStudents(offeringId: number, activeOnly?: boolean): Promise<ApiResponse<Enrollment[]>> {
+    const response = await apiClient.get<ApiResponse<Enrollment[]>>(`/course-offerings/${offeringId}/students`, {
+      params: activeOnly !== undefined ? { activeOnly } : {},
+    });
     return response.data;
   },
 
@@ -184,16 +217,46 @@ export const academicApi = {
     return response.data;
   },
 
-  async enrollStudent(studentId: number, courseOfferingId: number): Promise<ApiResponse<Enrollment>> {
+  async enrollStudent(
+    studentId: number,
+    courseOfferingId: number,
+    options?: {
+      reason?: string;
+      allowCrossDepartment?: boolean;
+      enrollmentSource?: "AUTOMATIC_REVIEW" | "MANUAL" | "BULK_CSV";
+    }
+  ): Promise<ApiResponse<Enrollment>> {
     const response = await apiClient.post<ApiResponse<Enrollment>>("/enrollments", {
       studentId,
       courseOfferingId,
+      reason: options?.reason,
+      allowCrossDepartment: options?.allowCrossDepartment,
+      enrollmentSource: options?.enrollmentSource,
     });
     return response.data;
   },
 
-  async dropEnrollment(enrollmentId: number): Promise<ApiResponse<void>> {
-    const response = await apiClient.delete<ApiResponse<void>>(`/enrollments/${enrollmentId}`);
+  async getEligibleStudents(
+    courseOfferingId: number,
+    includeAllStudents = false
+  ): Promise<ApiResponse<EligibleStudent[]>> {
+    const response = await apiClient.get<ApiResponse<EligibleStudent[]>>("/enrollments/eligible", {
+      params: { courseOfferingId, includeAllStudents },
+    });
+    return response.data;
+  },
+
+  async confirmBulkEnrollment(
+    request: BulkEnrollmentRequest
+  ): Promise<ApiResponse<BulkEnrollmentResult>> {
+    const response = await apiClient.post<ApiResponse<BulkEnrollmentResult>>("/enrollments/bulk", request);
+    return response.data;
+  },
+
+  async dropEnrollment(enrollmentId: number, reason?: string): Promise<ApiResponse<void>> {
+    const response = await apiClient.delete<ApiResponse<void>>(`/enrollments/${enrollmentId}`, {
+      params: reason ? { reason } : {},
+    });
     return response.data;
   },
 
@@ -206,9 +269,11 @@ export const academicApi = {
           departmentId?: number;
           academicYearId?: number;
           yearOfStudy?: number;
+          section?: string;
+          isActive?: boolean;
         }
   ): Promise<ApiResponse<Student[]>> {
-    const params: Record<string, number> = {};
+    const params: Record<string, string | number | boolean> = {};
     if (typeof filter === "number") {
       params.programId = filter;
     } else if (filter) {
@@ -216,6 +281,8 @@ export const academicApi = {
       if (filter.departmentId !== undefined) params.departmentId = filter.departmentId;
       if (filter.academicYearId !== undefined) params.academicYearId = filter.academicYearId;
       if (filter.yearOfStudy !== undefined) params.yearOfStudy = filter.yearOfStudy;
+      if (filter.section) params.section = filter.section;
+      if (filter.isActive !== undefined) params.isActive = filter.isActive;
     }
     const response = await apiClient.get<ApiResponse<Student[]>>("/students", {
       params,
@@ -233,6 +300,20 @@ export const academicApi = {
     return response.data;
   },
 
+  async updateStudent(id: number, data: Partial<Student>): Promise<ApiResponse<Student>> {
+    const response = await apiClient.put<ApiResponse<Student>>(`/students/${id}`, data);
+    return response.data;
+  },
+
+  async toggleStudentStatus(id: number, isActive?: boolean): Promise<ApiResponse<Student>> {
+    const response = await apiClient.patch<ApiResponse<Student>>(
+      `/students/${id}/status`,
+      null,
+      { params: isActive !== undefined ? { isActive } : {} }
+    );
+    return response.data;
+  },
+
   async importStudentsCsv(
     file: File,
     options?: {
@@ -240,16 +321,18 @@ export const academicApi = {
       departmentId?: number;
       academicYearId?: number;
       yearOfStudy?: number;
+      section?: string;
       courseOfferingId?: number;
     }
   ): Promise<ApiResponse<BulkImportResult>> {
     const formData = new FormData();
     formData.append("file", file);
-    const params: Record<string, number> = {};
+    const params: Record<string, string | number> = {};
     if (options?.programId !== undefined) params.programId = options.programId;
     if (options?.departmentId !== undefined) params.departmentId = options.departmentId;
     if (options?.academicYearId !== undefined) params.academicYearId = options.academicYearId;
     if (options?.yearOfStudy !== undefined) params.yearOfStudy = options.yearOfStudy;
+    if (options?.section) params.section = options.section;
     if (options?.courseOfferingId !== undefined) params.courseOfferingId = options.courseOfferingId;
     const response = await apiClient.post<ApiResponse<BulkImportResult>>("/students/import-csv", formData, {
       params,

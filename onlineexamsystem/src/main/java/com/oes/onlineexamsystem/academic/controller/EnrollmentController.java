@@ -1,5 +1,8 @@
 package com.oes.onlineexamsystem.academic.controller;
 
+import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentRequest;
+import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentResultDto;
+import com.oes.onlineexamsystem.academic.dto.EligibleStudentDto;
 import com.oes.onlineexamsystem.academic.dto.EnrollmentDto;
 import com.oes.onlineexamsystem.academic.service.EnrollmentService;
 import com.oes.onlineexamsystem.auth.security.UserPrincipal;
@@ -24,13 +27,24 @@ public class EnrollmentController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<List<EnrollmentDto>>> getAllEnrollments(
-            @RequestParam(required = false) Long courseOfferingId) {
+            @RequestParam(required = false) Long courseOfferingId,
+            @RequestParam(required = false, defaultValue = "false") boolean activeOnly) {
         List<EnrollmentDto> enrollments = courseOfferingId != null
-                ? enrollmentService.getEnrollmentsByOffering(courseOfferingId)
+                ? enrollmentService.getEnrollmentsByOffering(courseOfferingId, activeOnly)
                 : enrollmentService.getAllEnrollments();
         return ResponseEntity.ok(ApiResponse.success("Enrollments retrieved successfully", enrollments));
+    }
+
+    @GetMapping("/eligible")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<List<EligibleStudentDto>>> getEligibleStudents(
+            @RequestParam Long courseOfferingId,
+            @RequestParam(required = false, defaultValue = "false") boolean includeAllStudents) {
+        List<EligibleStudentDto> eligible = enrollmentService.getEligibleStudentsForOffering(
+                courseOfferingId, includeAllStudents);
+        return ResponseEntity.ok(ApiResponse.success("Eligible students identified successfully", eligible));
     }
 
     @GetMapping("/my-courses")
@@ -50,17 +64,27 @@ public class EnrollmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<EnrollmentDto>> enrollStudent(@Valid @RequestBody EnrollmentDto dto) {
         EnrollmentDto enrolled = enrollmentService.enrollStudent(dto);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Student enrolled successfully", enrolled));
     }
 
+    @PostMapping("/bulk")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<BulkEnrollmentResultDto>> confirmBulkEnrollment(
+            @Valid @RequestBody BulkEnrollmentRequest request) {
+        BulkEnrollmentResultDto result = enrollmentService.confirmBulkEnrollment(request);
+        return ResponseEntity.ok(ApiResponse.success("Bulk enrollment confirmed", result));
+    }
+
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> dropEnrollment(@PathVariable Long id) {
-        enrollmentService.dropEnrollment(id);
-        return ResponseEntity.ok(ApiResponse.success("Enrollment dropped successfully", null));
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<Void>> dropEnrollment(
+            @PathVariable Long id,
+            @RequestParam(required = false) String reason) {
+        enrollmentService.dropEnrollment(id, reason);
+        return ResponseEntity.ok(ApiResponse.success("Enrollment deactivated successfully", null));
     }
 }

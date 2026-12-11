@@ -36,12 +36,24 @@ public class Student {
     @JoinColumn(name = "academic_year_id")
     private AcademicYear academicYear;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "admission_academic_year_id")
+    private AcademicYear admissionAcademicYear;
+
     @Column(name = "registration_number", length = 50, nullable = false, unique = true)
     private String registrationNumber;
 
     @Builder.Default
     @Column(name = "year_of_study", nullable = false)
     private Integer yearOfStudy = 1;
+
+    @Builder.Default
+    @Column(name = "section", length = 20, nullable = false)
+    private String section = "A";
+
+    @Builder.Default
+    @Column(name = "is_active", nullable = false)
+    private Boolean isActive = true;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

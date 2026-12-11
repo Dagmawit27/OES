@@ -19,7 +19,7 @@ import {
   isSchedulePassedOrClosed,
 } from "@/types/schedule";
 import { Examination } from "@/types/exam";
-import { CourseOffering } from "@/types/academic";
+import { CourseOffering, Enrollment } from "@/types/academic";
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -94,6 +94,9 @@ function ExamOfficerSchedulingContent() {
   const [conflictReport, setConflictReport] = useState<ScheduleConflict | null>(null);
   const [checkingConflict, setCheckingConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [eligiblePreviewRoster, setEligiblePreviewRoster] = useState<Enrollment[]>([]);
+  const [loadingRosterPreview, setLoadingRosterPreview] = useState(false);
+  const [showRosterListPreview, setShowRosterListPreview] = useState(false);
 
   // Load Data
   const loadData = async () => {
@@ -136,6 +139,24 @@ function ExamOfficerSchedulingContent() {
   useEffect(() => {
     loadData();
   }, [selectedStatus, selectedOffering]);
+
+  useEffect(() => {
+    if (!showCreateModal || !selectedExamId) {
+      setEligiblePreviewRoster([]);
+      return;
+    }
+    const examObj = approvedExams.find((ex) => String(ex.id) === selectedExamId);
+    if (!examObj?.courseOfferingId) {
+      setEligiblePreviewRoster([]);
+      return;
+    }
+    setLoadingRosterPreview(true);
+    academicApi
+      .getOfferingEnrolledStudents(examObj.courseOfferingId, true)
+      .then((res) => setEligiblePreviewRoster(res.data || []))
+      .catch(() => setEligiblePreviewRoster([]))
+      .finally(() => setLoadingRosterPreview(false));
+  }, [showCreateModal, selectedExamId, approvedExams]);
 
 
   // Run dry-run conflict check
@@ -619,6 +640,55 @@ function ExamOfficerSchedulingContent() {
                     ))}
                   </select>
                 </div>
+
+                {/* Confirmed Eligible Students Roster Review (Step 10) */}
+                {selectedExamId && (
+                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                        <Users className="h-4 w-4 text-blue-600" />
+                        {loadingRosterPreview ? (
+                          <span>Loading eligible student roster...</span>
+                        ) : (
+                          <span>
+                            Authoritative Enrolled Candidates:{" "}
+                            <strong>{eligiblePreviewRoster.length}</strong>{" "}
+                            {eligiblePreviewRoster.length === 1 ? "student" : "students"}
+                          </span>
+                        )}
+                      </div>
+                      {eligiblePreviewRoster.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowRosterListPreview((v) => !v)}
+                          className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          {showRosterListPreview ? "Hide Roster" : "Review Student List"}
+                        </button>
+                      )}
+                    </div>
+                    {eligiblePreviewRoster.length === 0 && !loadingRosterPreview && (
+                      <p className="text-[11px] text-amber-700">
+                        Warning: No active student enrollments found for this Course Assignment yet.
+                      </p>
+                    )}
+                    {showRosterListPreview && eligiblePreviewRoster.length > 0 && (
+                      <div className="max-h-32 overflow-y-auto bg-white border border-blue-100 rounded-lg divide-y divide-slate-100 text-[11px]">
+                        {eligiblePreviewRoster.map((enr) => (
+                          <div key={enr.id} className="px-2.5 py-1.5 flex items-center justify-between">
+                            <span className="font-mono font-semibold text-blue-700">
+                              {enr.studentRegistrationNumber}
+                            </span>
+                            <span className="text-slate-800 font-medium">{enr.studentName}</span>
+                            <span className="text-slate-400">
+                              Year {enr.studentYearOfStudy || 1} · Sec {enr.section}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Date, Start Time & College Timezone Pickers */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

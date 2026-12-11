@@ -32,6 +32,11 @@ public class ExaminationController {
     @PreAuthorize("hasAnyRole('INSTRUCTOR', 'EXAM_OFFICER', 'ADMIN')")
     public ResponseEntity<ApiResponse<PagedResponse<ExaminationDto>>> getExaminations(
             @RequestParam(required = false) Long courseOfferingId,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long programId,
+            @RequestParam(required = false) Long academicYearId,
+            @RequestParam(required = false) Long semesterId,
+            @RequestParam(required = false) Long instructorId,
             @RequestParam(required = false) ExamStatus status,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean myExamsOnly,
@@ -52,7 +57,8 @@ public class ExaminationController {
         }
 
         PagedResponse<ExaminationDto> response = examinationService.getExaminations(
-                courseOfferingId, status, createdById, search, pageable);
+                courseOfferingId, departmentId, programId, academicYearId, semesterId, instructorId,
+                status, createdById, search, pageable);
 
         return ResponseEntity.ok(ApiResponse.success("Examinations retrieved successfully", response));
     }

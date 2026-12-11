@@ -25,6 +25,7 @@ export interface AcademicYear {
   startDate: string;
   endDate: string;
   isCurrent: boolean;
+  isActive?: boolean;
 }
 
 export interface Semester {
@@ -36,6 +37,7 @@ export interface Semester {
   startDate: string;
   endDate: string;
   isCurrent: boolean;
+  isActive?: boolean;
 }
 
 export interface Course {
@@ -89,8 +91,12 @@ export interface Student {
   departmentCode?: string | null;
   academicYearId?: number | null;
   academicYearName?: string | null;
+  admissionAcademicYearId?: number | null;
+  admissionAcademicYearName?: string | null;
   registrationNumber: string;
   yearOfStudy: number;
+  section?: string;
+  isActive?: boolean;
 }
 
 export interface Instructor {
@@ -117,6 +123,8 @@ export interface Enrollment {
   studentDepartmentName?: string | null;
   studentAcademicYearId?: number | null;
   studentAcademicYearName?: string | null;
+  studentSection?: string;
+  studentIsActive?: boolean;
   courseOfferingId: number;
   courseName: string;
   courseCode: string;
@@ -125,6 +133,53 @@ export interface Enrollment {
   section: string;
   enrolledDate: string;
   status: 'ACTIVE' | 'DROPPED' | 'COMPLETED';
+  enrollmentSource?: 'AUTOMATIC_REVIEW' | 'MANUAL' | 'BULK_CSV';
+  createdByName?: string | null;
+  reason?: string | null;
+  allowCrossDepartment?: boolean;
+}
+
+export interface EligibleStudent {
+  studentId: number;
+  registrationNumber: string;
+  fullName: string;
+  email: string;
+  programId?: number | null;
+  programCode?: string | null;
+  programName?: string | null;
+  departmentId?: number | null;
+  departmentCode?: string | null;
+  departmentName?: string | null;
+  academicYearId?: number | null;
+  academicYearName?: string | null;
+  yearOfStudy: number;
+  section?: string;
+  isActive: boolean;
+  alreadyEnrolled: boolean;
+  previousStatus?: string | null;
+  matchesProgram: boolean;
+  matchesDepartment: boolean;
+  matchesAcademicYear: boolean;
+  matchesYearLevel: boolean;
+  matchesSection: boolean;
+  recommendedSelected: boolean;
+}
+
+export interface BulkEnrollmentRequest {
+  courseOfferingId: number;
+  studentIds: number[];
+  enrollmentSource?: 'AUTOMATIC_REVIEW' | 'MANUAL' | 'BULK_CSV';
+  reason?: string;
+  allowCrossDepartment?: boolean;
+}
+
+export interface BulkEnrollmentResult {
+  totalRequested: number;
+  enrolledCount: number;
+  skippedCount: number;
+  failedCount: number;
+  enrolledStudentIds: number[];
+  messages: string[];
 }
 
 export interface ImportErrorDetail {

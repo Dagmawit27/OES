@@ -89,10 +89,19 @@ export interface Examination {
   instructions?: string;
 
   courseOfferingId: number;
+  courseId?: number;
   courseCode?: string;
   courseName?: string;
+  departmentId?: number;
+  departmentName?: string;
+  programId?: number;
+  programName?: string;
+  semesterId?: number;
   semesterName?: string;
+  academicYearId?: number;
   academicYearName?: string;
+  instructorId?: number;
+  instructorName?: string;
   section?: string;
 
   createdById: number;

@@ -55,7 +55,7 @@ public class CourseOfferingController {
         Long userId = principal != null ? principal.getId() : null;
         courseOfferingService.verifyInstructorAccess(id, userId, isPrivileged);
 
-        List<EnrollmentDto> students = enrollmentService.getEnrollmentsByOffering(id);
+        List<EnrollmentDto> students = enrollmentService.getEnrollmentsByOffering(id, !isPrivileged);
         return ResponseEntity.ok(ApiResponse.success("Enrolled students retrieved successfully", students));
     }
 
@@ -68,7 +68,7 @@ public class CourseOfferingController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<CourseOfferingDto>> createOffering(
             @Valid @RequestBody CourseOfferingDto dto) {
         CourseOfferingDto created = courseOfferingService.createOffering(dto);
@@ -77,7 +77,7 @@ public class CourseOfferingController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<CourseOfferingDto>> updateOffering(
             @PathVariable Long id,
             @Valid @RequestBody CourseOfferingDto dto) {
@@ -86,7 +86,7 @@ public class CourseOfferingController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<CourseOfferingDto>> toggleOfferingStatus(
             @PathVariable Long id,
             @RequestParam(required = false) Boolean isActive) {

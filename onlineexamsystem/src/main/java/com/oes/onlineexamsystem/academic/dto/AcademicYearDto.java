@@ -29,10 +29,13 @@ public class AcademicYearDto implements Serializable {
     private LocalDate endDate;
 
     private Boolean isCurrent;
+    private Boolean isActive;
 
     public static AcademicYearDto fromEntity(AcademicYear year) {
         LocalDate today = LocalDate.now();
-        boolean activeByDate = year.getStartDate() != null
+        boolean activeFlag = Boolean.TRUE.equals(year.getIsActive());
+        boolean activeByDate = activeFlag
+                && year.getStartDate() != null
                 && year.getEndDate() != null
                 && !today.isBefore(year.getStartDate())
                 && !today.isAfter(year.getEndDate());
@@ -43,6 +46,7 @@ public class AcademicYearDto implements Serializable {
                 .startDate(year.getStartDate())
                 .endDate(year.getEndDate())
                 .isCurrent(activeByDate)
+                .isActive(activeFlag)
                 .build();
     }
 }

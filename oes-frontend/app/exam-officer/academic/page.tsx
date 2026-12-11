@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { academicApi } from "@/lib/api/academic";
 import { CourseOffering, Enrollment } from "@/types/academic";
-import { BookOpen, Users, Calendar, UserCheck, X, Search, RefreshCw, GraduationCap } from "lucide-react";
+import { BookOpen, Users, Calendar, UserCheck, UserPlus, X, Search, RefreshCw, GraduationCap } from "lucide-react";
+import { ReviewCohortEnrollmentModal } from "@/components/admin/academic/ReviewCohortEnrollmentModal";
 import { toast } from "sonner";
 
 export default function ExamOfficerAcademicPage() {
@@ -17,6 +18,7 @@ export default function ExamOfficerAcademicPage() {
 
   // Roster Modal State
   const [selectedOffering, setSelectedOffering] = useState<CourseOffering | null>(null);
+  const [reviewingOffering, setReviewingOffering] = useState<CourseOffering | null>(null);
   const [roster, setRoster] = useState<Enrollment[]>([]);
   const [loadingRoster, setLoadingRoster] = useState(false);
 
@@ -183,14 +185,23 @@ export default function ExamOfficerAcademicPage() {
                             {co.isActive ? "Active" : "Archived"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right">
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReviewingOffering(co)}
+                            className="border-blue-200 text-blue-700 hover:bg-blue-50 text-xs h-8 gap-1.5"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Enroll Cohort
+                          </Button>
                           <Button
                             size="sm"
                             onClick={() => handleOpenRoster(co)}
-                            className="bg-sky-600 hover:bg-sky-700 text-white text-xs h-8 gap-1.5 shadow-xs"
+                            className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-8 gap-1.5 shadow-xs"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
-                            View Enrolled Students
+                            Roster
                           </Button>
                         </td>
                       </tr>
@@ -289,6 +300,18 @@ export default function ExamOfficerAcademicPage() {
             </Card>
           </div>
         )}
+
+        <ReviewCohortEnrollmentModal
+          open={Boolean(reviewingOffering)}
+          offering={reviewingOffering}
+          onClose={() => setReviewingOffering(null)}
+          onConfirmed={async () => {
+            await fetchOfferings();
+            if (selectedOffering) {
+              await handleOpenRoster(selectedOffering);
+            }
+          }}
+        />
       </div>
     </DashboardShell>
   );

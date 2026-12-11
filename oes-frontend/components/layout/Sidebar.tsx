@@ -28,6 +28,7 @@ interface NavItem {
   label: string;
   href: string;
   icon: React.ElementType;
+  group?: string;
 }
 
 export function Sidebar() {
@@ -40,14 +41,13 @@ export function Sidebar() {
   const isRole = (role: string) => user.roles.includes(role as never);
 
   const adminNav: NavItem[] = [
-    { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-    { label: "Academic Hub", href: "/admin/academic", icon: GraduationCap },
-    { label: "User Management", href: "/admin/users", icon: Users },
-    { label: "Departments", href: "/admin/departments", icon: Building2 },
-    { label: "Courses", href: "/admin/courses", icon: BookOpen },
-    { label: "Enrollments", href: "/admin/enrollments", icon: UserCheck },
-    { label: "Institutional Results", href: "/admin/results", icon: Award },
-    { label: "System Reports", href: "/admin/reports", icon: BarChart3 },
+    { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, group: "Overview" },
+    { label: "Departments", href: "/admin/departments", icon: Building2, group: "Academic Structure" },
+    { label: "Degree Programs & Hub", href: "/admin/academic", icon: GraduationCap, group: "Academic Structure" },
+    { label: "Course Catalog", href: "/admin/courses", icon: BookOpen, group: "Courses & Assignments" },
+    { label: "Course Assignments", href: "/admin/enrollments", icon: UserCheck, group: "People & Enrollment" },
+    { label: "User Management", href: "/admin/users", icon: Users, group: "People & Enrollment" },
+    { label: "Institutional Results", href: "/admin/results", icon: Award, group: "Governance & Results" },
   ];
 
   const officerNav: NavItem[] = [
@@ -123,38 +123,46 @@ export function Sidebar() {
 
       {/* Navigation Links */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-1 scrollbar-thin bg-white">
-        {!isCollapsed && (
+        {!isCollapsed && !currentNav.some((i) => i.group) && (
           <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider animate-in fade-in duration-200">
             Navigation
           </div>
         )}
-        {currentNav.map((item) => {
+        {currentNav.map((item, idx) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+          const prevGroup = idx > 0 ? currentNav[idx - 1].group : undefined;
+          const showGroupHeader = !isCollapsed && item.group && item.group !== prevGroup;
 
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              title={isCollapsed ? item.label : undefined}
-              className={cn(
-                "flex items-center rounded-lg text-sm font-medium transition-all duration-150 group",
-                isCollapsed
-                  ? "justify-center px-0 py-2.5"
-                  : "gap-3 px-3 py-2.5",
-                isActive
-                  ? "bg-sky-50 text-sky-700 font-semibold border-l-4 border-sky-600 shadow-xs"
-                  : "text-slate-600 hover:bg-sky-50/80 hover:text-sky-700"
+            <React.Fragment key={item.href}>
+              {showGroupHeader && (
+                <div className="px-3 pt-3 pb-1 first:pt-0 text-[10px] font-bold text-slate-400 uppercase tracking-wider animate-in fade-in duration-200">
+                  {item.group}
+                </div>
               )}
-            >
-              <Icon
+              <Link
+                href={item.href}
+                title={isCollapsed ? item.label : undefined}
                 className={cn(
-                  "w-4 h-4 shrink-0 transition-transform group-hover:scale-110",
-                  isActive ? "text-sky-600" : "text-slate-400 group-hover:text-sky-600"
+                  "flex items-center rounded-lg text-sm font-medium transition-all duration-150 group",
+                  isCollapsed
+                    ? "justify-center px-0 py-2.5"
+                    : "gap-3 px-3 py-2.5",
+                  isActive
+                    ? "bg-blue-50 text-blue-700 font-semibold border-l-4 border-blue-600 shadow-xs"
+                    : "text-slate-600 hover:bg-blue-50/70 hover:text-blue-700"
                 )}
-              />
-              {!isCollapsed && <span className="truncate">{item.label}</span>}
-            </Link>
+              >
+                <Icon
+                  className={cn(
+                    "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110",
+                    isActive ? "text-blue-600" : "text-slate-400 group-hover:text-blue-600"
+                  )}
+                />
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
+              </Link>
+            </React.Fragment>
           );
         })}
       </div>

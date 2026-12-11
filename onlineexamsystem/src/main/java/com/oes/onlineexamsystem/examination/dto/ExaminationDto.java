@@ -23,10 +23,19 @@ public class ExaminationDto {
 
     // Course Offering Details
     private Long courseOfferingId;
+    private Long courseId;
     private String courseCode;
     private String courseName;
+    private Long departmentId;
+    private String departmentName;
+    private Long programId;
+    private String programName;
+    private Long semesterId;
     private String semesterName;
+    private Long academicYearId;
     private String academicYearName;
+    private Long instructorId;
+    private String instructorName;
     private String section;
 
     // Creator / Instructor Details
@@ -84,14 +93,35 @@ public class ExaminationDto {
             builder.courseOfferingId(co.getId());
             builder.section(co.getSection());
 
+            if (co.getProgram() != null) {
+                builder.programId(co.getProgram().getId());
+                builder.programName(co.getProgram().getName());
+            }
             if (co.getCourse() != null) {
+                builder.courseId(co.getCourse().getId());
                 builder.courseCode(co.getCourse().getCode());
                 builder.courseName(co.getCourse().getName());
+                if (co.getCourse().getDepartment() != null) {
+                    builder.departmentId(co.getCourse().getDepartment().getId());
+                    builder.departmentName(co.getCourse().getDepartment().getName());
+                    if (co.getProgram() == null && co.getCourse().getDepartment().getProgram() != null) {
+                        builder.programId(co.getCourse().getDepartment().getProgram().getId());
+                        builder.programName(co.getCourse().getDepartment().getProgram().getName());
+                    }
+                }
             }
             if (co.getSemester() != null) {
+                builder.semesterId(co.getSemester().getId());
                 builder.semesterName(co.getSemester().getName());
                 if (co.getSemester().getAcademicYear() != null) {
+                    builder.academicYearId(co.getSemester().getAcademicYear().getId());
                     builder.academicYearName(co.getSemester().getAcademicYear().getName());
+                }
+            }
+            if (co.getInstructor() != null) {
+                builder.instructorId(co.getInstructor().getId());
+                if (co.getInstructor().getUser() != null) {
+                    builder.instructorName(co.getInstructor().getUser().getFullName());
                 }
             }
         }

@@ -33,6 +33,10 @@ public class AcademicYear {
     @Column(name = "is_current", nullable = false)
     private Boolean isCurrent = false;
 
+    @Builder.Default
+    @Column(name = "is_active", nullable = false)
+    private Boolean isActive = true;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

@@ -24,11 +24,15 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
               AND (:departmentId IS NULL OR s.department.id = :departmentId)
               AND (:academicYearId IS NULL OR s.academicYear.id = :academicYearId)
               AND (:yearOfStudy IS NULL OR s.yearOfStudy = :yearOfStudy)
+              AND (:section IS NULL OR UPPER(s.section) = :section)
+              AND (:isActive IS NULL OR s.isActive = :isActive)
             """)
     List<Student> findScopedStudents(
             @Param("programId") Long programId,
             @Param("departmentId") Long departmentId,
             @Param("academicYearId") Long academicYearId,
-            @Param("yearOfStudy") Integer yearOfStudy
+            @Param("yearOfStudy") Integer yearOfStudy,
+            @Param("section") String section,
+            @Param("isActive") Boolean isActive
     );
 }

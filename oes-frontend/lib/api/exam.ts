@@ -12,6 +12,11 @@ import { PagedResponse } from "./question";
 
 export interface ExamFilterParams {
   courseOfferingId?: number;
+  departmentId?: number;
+  programId?: number;
+  academicYearId?: number;
+  semesterId?: number;
+  instructorId?: number;
   status?: ExamStatus;
   search?: string;
   myExamsOnly?: boolean;

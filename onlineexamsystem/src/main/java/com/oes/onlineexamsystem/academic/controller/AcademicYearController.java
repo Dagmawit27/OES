@@ -42,6 +42,24 @@ public class AcademicYearController {
                 .body(ApiResponse.success("Academic year created successfully", created));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<AcademicYearDto>> updateAcademicYear(
+            @PathVariable Long id,
+            @Valid @RequestBody AcademicYearDto dto) {
+        AcademicYearDto updated = academicYearService.updateAcademicYear(id, dto);
+        return ResponseEntity.ok(ApiResponse.success("Academic year updated successfully", updated));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<AcademicYearDto>> toggleAcademicYearStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) Boolean isActive) {
+        AcademicYearDto updated = academicYearService.toggleAcademicYearStatus(id, isActive);
+        return ResponseEntity.ok(ApiResponse.success("Academic year status updated successfully", updated));
+    }
+
     @GetMapping("/{id}/semesters")
     public ResponseEntity<ApiResponse<List<SemesterDto>>> getSemestersByAcademicYear(@PathVariable Long id) {
         List<SemesterDto> semesters = academicYearService.getSemestersByAcademicYear(id);
@@ -57,5 +75,23 @@ public class AcademicYearController {
         SemesterDto created = academicYearService.createSemester(dto);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Semester created successfully", created));
+    }
+
+    @PutMapping("/semesters/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<SemesterDto>> updateSemester(
+            @PathVariable Long id,
+            @Valid @RequestBody SemesterDto dto) {
+        SemesterDto updated = academicYearService.updateSemester(id, dto);
+        return ResponseEntity.ok(ApiResponse.success("Semester updated successfully", updated));
+    }
+
+    @PatchMapping("/semesters/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<SemesterDto>> toggleSemesterStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) Boolean isActive) {
+        SemesterDto updated = academicYearService.toggleSemesterStatus(id, isActive);
+        return ResponseEntity.ok(ApiResponse.success("Semester status updated successfully", updated));
     }
 }

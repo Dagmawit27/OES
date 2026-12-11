@@ -1,6 +1,8 @@
 package com.oes.onlineexamsystem.execution.service;
 
+import com.oes.onlineexamsystem.academic.entity.EnrollmentStatus;
 import com.oes.onlineexamsystem.academic.entity.Student;
+import com.oes.onlineexamsystem.academic.repository.EnrollmentRepository;
 import com.oes.onlineexamsystem.academic.repository.StudentRepository;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -47,6 +49,7 @@ public class ExamExecutionService {
     private final ExamEventRepository eventRepository;
     private final ExamScheduleRepository scheduleRepository;
     private final ExamEligibilityRepository eligibilityRepository;
+    private final EnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
     private final ExamQuestionRepository examQuestionRepository;
     private final QuestionOptionRepository questionOptionRepository;
@@ -62,6 +65,7 @@ public class ExamExecutionService {
                                 ExamEventRepository eventRepository,
                                 ExamScheduleRepository scheduleRepository,
                                 ExamEligibilityRepository eligibilityRepository,
+                                EnrollmentRepository enrollmentRepository,
                                 StudentRepository studentRepository,
                                 ExamQuestionRepository examQuestionRepository,
                                 QuestionOptionRepository questionOptionRepository,
@@ -76,6 +80,7 @@ public class ExamExecutionService {
         this.eventRepository = eventRepository;
         this.scheduleRepository = scheduleRepository;
         this.eligibilityRepository = eligibilityRepository;
+        this.enrollmentRepository = enrollmentRepository;
         this.studentRepository = studentRepository;
         this.examQuestionRepository = examQuestionRepository;
         this.questionOptionRepository = questionOptionRepository;
@@ -130,7 +135,20 @@ public class ExamExecutionService {
                 ? schedule.getStartAccessEndsAt()
                 : ZonedDateTime.of(examDate, LocalTime.of(23, 59, 59), collegeZone).toInstant();
 
-        // 3. Verify student eligibility
+        // 3. Verify student status, active enrollment, and examination eligibility
+        if (!Boolean.TRUE.equals(student.getIsActive())) {
+            throw new BusinessRuleException("Your student academic record is currently inactive.");
+        }
+        if (exam.getCourseOffering() != null) {
+            boolean activelyEnrolled = enrollmentRepository
+                    .findByStudentIdAndCourseOfferingId(student.getId(), exam.getCourseOffering().getId())
+                    .map(enr -> enr.getStatus() == EnrollmentStatus.ACTIVE)
+                    .orElse(false);
+            if (!activelyEnrolled) {
+                throw new BusinessRuleException("You do not have an active course enrollment for this examination.");
+            }
+        }
+
         ExamEligibility eligibility = eligibilityRepository.findByScheduleIdAndStudentId(schedule.getId(), student.getId())
                 .orElseThrow(() -> new BusinessRuleException("You are not registered in the candidate roster for this examination."));
 

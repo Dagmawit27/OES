@@ -77,7 +77,7 @@ function ModalBackdrop({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
       <div
-        className={`bg-white border border-slate-200 text-slate-900 ${maxWidth} w-full rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto`}
+        className={`bg-white border border-slate-200 text-slate-900 ${maxWidth} w-full rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-200`}
       >
         {children}
       </div>
@@ -235,6 +235,8 @@ interface YearSemesterModalProps {
   open: boolean;
   mode: "semester" | "year";
   setMode: (mode: "semester" | "year") => void;
+  editingYear?: AcademicYear | null;
+  editingSemester?: Semester | null;
   minFutureDate: string;
   academicYears: AcademicYear[];
   yearForm: YearFormState;
@@ -251,6 +253,8 @@ export function YearSemesterModal({
   open,
   mode,
   setMode,
+  editingYear = null,
+  editingSemester = null,
   minFutureDate,
   academicYears,
   yearForm,
@@ -264,15 +268,18 @@ export function YearSemesterModal({
 }: YearSemesterModalProps) {
   if (!open) return null;
 
+  const isEditing = Boolean(editingYear || editingSemester);
+  const effectiveMinFuture = isEditing ? "" : minFutureDate;
+
   const selectedAcademicYear = academicYears.find(
     (ay) => ay.id === semesterForm.academicYearId
   );
   const semesterMinStart =
-    selectedAcademicYear && minFutureDate
-      ? selectedAcademicYear.startDate > minFutureDate
+    selectedAcademicYear && effectiveMinFuture
+      ? selectedAcademicYear.startDate > effectiveMinFuture
         ? selectedAcademicYear.startDate
-        : minFutureDate
-      : selectedAcademicYear?.startDate || minFutureDate || undefined;
+        : effectiveMinFuture
+      : selectedAcademicYear?.startDate || effectiveMinFuture || undefined;
   const semesterMaxEnd = selectedAcademicYear?.endDate || undefined;
   const semesterMinEnd =
     semesterForm.startDate && semesterMinStart
@@ -284,35 +291,43 @@ export function YearSemesterModal({
   return (
     <ModalBackdrop>
       <ModalHeader
-        title="Add Year & Semester"
+        title={
+          editingYear
+            ? `Edit Academic Year — ${editingYear.name}`
+            : editingSemester
+              ? `Edit Semester — ${editingSemester.name}`
+              : "Add Year & Semester"
+        }
         subtitle="Semesters must fit within their selected Academic Year. Active Term status follows today's calendar date."
         onClose={onClose}
       />
 
-      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-        <button
-          type="button"
-          onClick={() => setMode("semester")}
-          className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-            mode === "semester"
-              ? "bg-blue-600 text-white shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          Add Semester
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("year")}
-          className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-            mode === "year"
-              ? "bg-blue-600 text-white shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          Add Academic Year
-        </button>
-      </div>
+      {!isEditing && (
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMode("semester")}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              mode === "semester"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Add Semester
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("year")}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              mode === "year"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Add Academic Year
+          </button>
+        </div>
+      )}
 
       {mode === "year" ? (
         <form onSubmit={onCreateYear} className="space-y-4">
@@ -336,7 +351,7 @@ export function YearSemesterModal({
               <Input
                 type="date"
                 required
-                min={minFutureDate || undefined}
+                min={effectiveMinFuture || undefined}
                 value={yearForm.startDate}
                 onChange={(e) => setYearForm({ ...yearForm, startDate: e.target.value })}
                 className="bg-white border-slate-300"
@@ -349,7 +364,7 @@ export function YearSemesterModal({
               <Input
                 type="date"
                 required
-                min={yearForm.startDate || minFutureDate || undefined}
+                min={yearForm.startDate || effectiveMinFuture || undefined}
                 value={yearForm.endDate}
                 onChange={(e) => setYearForm({ ...yearForm, endDate: e.target.value })}
                 className="bg-white border-slate-300"
@@ -357,7 +372,7 @@ export function YearSemesterModal({
             </div>
           </div>
           <p className="text-[11px] text-slate-500 bg-blue-50/70 border border-blue-200/70 rounded-lg px-3 py-2">
-            Start date must be today or later. The system automatically marks a year as active when the current date falls within its range.
+            Start date must be today or later when creating a new year. The system automatically marks an active year as current when today falls within its range.
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
@@ -368,7 +383,7 @@ export function YearSemesterModal({
               disabled={submitting}
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
             >
-              {submitting ? "Saving..." : "Save Academic Year"}
+              {submitting ? "Saving..." : editingYear ? "Update Academic Year" : "Save Academic Year"}
             </Button>
           </div>
         </form>
@@ -473,7 +488,7 @@ export function YearSemesterModal({
               disabled={submitting || academicYears.length === 0}
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
             >
-              {submitting ? "Saving..." : "Save Semester"}
+              {submitting ? "Saving..." : editingSemester ? "Update Semester" : "Save Semester"}
             </Button>
           </div>
         </form>

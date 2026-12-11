@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { ReviewCohortEnrollmentModal } from "@/components/admin/academic/ReviewCohortEnrollmentModal";
 import { exportToCsv } from "@/lib/utils/exportCsv";
 
 export default function EnrollmentsPage() {
@@ -32,6 +33,7 @@ export default function EnrollmentsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [showReviewCohortModal, setShowReviewCohortModal] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "board" | "list">("table");
 
   // Selection
@@ -44,6 +46,8 @@ export default function EnrollmentsPage() {
   // Form State
   const [studentId, setStudentId] = useState<number>(0);
   const [courseOfferingId, setCourseOfferingId] = useState<number>(0);
+  const [allowCrossDept, setAllowCrossDept] = useState<boolean>(false);
+  const [enrollReason, setEnrollReason] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -81,15 +85,43 @@ export default function EnrollmentsPage() {
     setSuccess(null);
 
     try {
-      const res = await academicApi.enrollStudent(studentId, courseOfferingId);
+      const res = await academicApi.enrollStudent(studentId, courseOfferingId, {
+        allowCrossDepartment: allowCrossDept,
+        reason: enrollReason.trim() || undefined,
+        enrollmentSource: "MANUAL",
+      });
       if (res.success) {
         setSuccess("Student enrolled successfully into course assignment!");
         setShowModal(false);
+        setAllowCrossDept(false);
+        setEnrollReason("");
         fetchData();
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string } } };
       setError(axiosErr.response?.data?.message || "Failed to enroll student");
+    }
+  };
+
+  const handleToggleEnrollmentStatus = async (en: Enrollment) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      if (en.status === "ACTIVE") {
+        await academicApi.dropEnrollment(en.id, "Deactivated from Enrollments");
+        setSuccess(`Deactivated ${en.studentName} in ${en.courseCode}`);
+      } else {
+        await academicApi.enrollStudent(en.studentId, en.courseOfferingId, {
+          allowCrossDepartment: true,
+          reason: "Reactivated by admin",
+          enrollmentSource: "MANUAL",
+        });
+        setSuccess(`Reactivated ${en.studentName} in ${en.courseCode}`);
+      }
+      fetchData();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { message?: string } } };
+      setError(axiosErr.response?.data?.message || "Failed to update enrollment status");
     }
   };
 
@@ -178,8 +210,8 @@ export default function EnrollmentsPage() {
       <div className="space-y-5">
         {/* Header Toolbar */}
         <AdminPageToolbar
-          title="Enrollments"
-          subtitle="Manage student course enrollments and academic eligibility records."
+          title="Course Assignment Enrollments"
+          subtitle="Review eligible student cohorts, confirm course enrollments, and manage cross-department exceptions."
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
@@ -188,7 +220,7 @@ export default function EnrollmentsPage() {
           searchPlaceholder="Search enrollments..."
           viewMode={viewMode}
           onViewModeChange={setViewMode}
-          primaryActionLabel="Enroll Student"
+          primaryActionLabel="Manual Enroll"
           onPrimaryAction={() => {
             if (students.length > 0) {
               setStudentId((prev) => (prev > 0 ? prev : students[0].id));
@@ -202,6 +234,29 @@ export default function EnrollmentsPage() {
           onExport={handleExport}
           filterChips={
             <>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-blue-200 bg-blue-50/70 text-xs font-semibold text-blue-800 shadow-2xs">
+                <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
+                <select
+                  value={courseOfferingId || ""}
+                  onChange={(e) => setCourseOfferingId(Number(e.target.value))}
+                  aria-label="Course Assignment for cohort review"
+                  className="bg-transparent text-blue-900 font-semibold focus:outline-none cursor-pointer pr-1 max-w-[200px]"
+                >
+                  {offerings.map((co) => (
+                    <option key={co.id} value={co.id}>
+                      {co.courseCode} · Sec {co.section} ({co.semesterName})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!courseOfferingId}
+                  onClick={() => setShowReviewCohortModal(true)}
+                  className="ml-1 px-2 py-0.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  Review Cohort
+                </button>
+              </div>
               {/* Course Code Filter Pill */}
               <div className="relative inline-flex items-center">
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
@@ -320,7 +375,8 @@ export default function EnrollmentsPage() {
                       <th className="py-3 px-4">Semester</th>
                       <th className="py-3 px-4">Section</th>
                       <th className="py-3 px-4">Instructor</th>
-                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Source &amp; Status</th>
+                      <th className="py-3 px-4 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -367,12 +423,41 @@ export default function EnrollmentsPage() {
                             {en.instructorName}
                           </td>
                           <td className="py-3 px-4">
-                            <Badge
-                              variant={en.status === "ACTIVE" ? "success" : "secondary"}
-                              className="font-semibold text-[11px]"
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={en.status === "ACTIVE" ? "success" : "secondary"}
+                                className="font-semibold text-[11px]"
+                              >
+                                {en.status}
+                              </Badge>
+                              {en.enrollmentSource && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                                  {en.enrollmentSource === "AUTOMATIC_REVIEW"
+                                    ? "Cohort Review"
+                                    : en.enrollmentSource === "BULK_CSV"
+                                      ? "CSV"
+                                      : "Manual"}
+                                </span>
+                              )}
+                            </div>
+                            {en.reason && (
+                              <p className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[160px]" title={en.reason}>
+                                {en.reason}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleEnrollmentStatus(en)}
+                              className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                                en.status === "ACTIVE"
+                                  ? "text-rose-600 hover:bg-rose-50"
+                                  : "text-emerald-700 hover:bg-emerald-50"
+                              }`}
                             >
-                              {en.status}
-                            </Badge>
+                              {en.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                            </button>
                           </td>
                         </tr>
                       );
@@ -515,6 +600,29 @@ export default function EnrollmentsPage() {
                   </select>
                 </div>
 
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowCrossDept}
+                      onChange={(e) => setAllowCrossDept(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Approve Cross-Department / Elective Exception</span>
+                  </label>
+                  <Input
+                    value={enrollReason}
+                    onChange={(e) => setEnrollReason(e.target.value)}
+                    placeholder={
+                      allowCrossDept
+                        ? "Required authorization reason for cross-department elective..."
+                        : "Optional enrollment note..."
+                    }
+                    className="bg-white border-slate-300 text-xs"
+                    required={allowCrossDept}
+                  />
+                </div>
+
                 <div className="flex items-center justify-end gap-3 pt-3">
                   <Button
                     type="button"
@@ -534,6 +642,13 @@ export default function EnrollmentsPage() {
             </div>
           </div>
         )}
+
+        <ReviewCohortEnrollmentModal
+          open={showReviewCohortModal}
+          offering={offerings.find((co) => co.id === courseOfferingId) || null}
+          onClose={() => setShowReviewCohortModal(false)}
+          onConfirmed={fetchData}
+        />
       </div>
     </DashboardShell>
   );

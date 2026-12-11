@@ -32,9 +32,12 @@ public class StudentController {
             @RequestParam(required = false) Long programId,
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) Long academicYearId,
-            @RequestParam(required = false) Integer yearOfStudy) {
-        List<StudentDto> students = (programId != null || departmentId != null || academicYearId != null || yearOfStudy != null)
-                ? studentService.getScopedStudents(programId, departmentId, academicYearId, yearOfStudy)
+            @RequestParam(required = false) Integer yearOfStudy,
+            @RequestParam(required = false) String section,
+            @RequestParam(required = false) Boolean isActive) {
+        List<StudentDto> students = (programId != null || departmentId != null || academicYearId != null
+                || yearOfStudy != null || section != null || isActive != null)
+                ? studentService.getScopedStudents(programId, departmentId, academicYearId, yearOfStudy, section, isActive)
                 : studentService.getAllStudents();
         return ResponseEntity.ok(ApiResponse.success("Students retrieved successfully", students));
     }
@@ -55,24 +58,43 @@ public class StudentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<StudentDto>> createStudent(@Valid @RequestBody StudentDto dto) {
         StudentDto created = studentService.createStudent(dto);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Student profile created successfully", created));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<StudentDto>> updateStudent(
+            @PathVariable Long id,
+            @Valid @RequestBody StudentDto dto) {
+        StudentDto updated = studentService.updateStudent(id, dto);
+        return ResponseEntity.ok(ApiResponse.success("Student record updated successfully", updated));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<StudentDto>> toggleStudentStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) Boolean isActive) {
+        StudentDto updated = studentService.toggleStudentStatus(id, isActive);
+        return ResponseEntity.ok(ApiResponse.success("Student status updated successfully", updated));
+    }
+
     @PostMapping(value = "/import-csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<BulkImportResultDto>> importStudentsCsv(
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) Long programId,
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) Long academicYearId,
             @RequestParam(required = false) Integer yearOfStudy,
+            @RequestParam(required = false) String section,
             @RequestParam(required = false) Long courseOfferingId) {
         BulkImportResultDto result = studentService.importStudentsFromCsv(
-                file, programId, departmentId, academicYearId, yearOfStudy, courseOfferingId);
+                file, programId, departmentId, academicYearId, yearOfStudy, section, courseOfferingId);
         return ResponseEntity.ok(ApiResponse.success("Student CSV import processed successfully", result));
     }
 }

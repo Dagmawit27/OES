@@ -79,11 +79,43 @@ public class ExaminationService {
                                                          Long createdById,
                                                          String search,
                                                          Pageable pageable) {
+        return getExaminations(courseOfferingId, null, null, null, null, null, status, createdById, search, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ExaminationDto> getExaminations(Long courseOfferingId,
+                                                         Long departmentId,
+                                                         Long programId,
+                                                         Long academicYearId,
+                                                         Long semesterId,
+                                                         Long instructorId,
+                                                         ExamStatus status,
+                                                         Long createdById,
+                                                         String search,
+                                                         Pageable pageable) {
         Specification<Examination> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             if (courseOfferingId != null) {
                 predicates.add(cb.equal(root.get("courseOffering").get("id"), courseOfferingId));
+            }
+            if (departmentId != null) {
+                predicates.add(cb.equal(root.get("courseOffering").get("course").get("department").get("id"), departmentId));
+            }
+            if (programId != null) {
+                predicates.add(cb.or(
+                        cb.equal(root.get("courseOffering").get("program").get("id"), programId),
+                        cb.equal(root.get("courseOffering").get("course").get("department").get("program").get("id"), programId)
+                ));
+            }
+            if (academicYearId != null) {
+                predicates.add(cb.equal(root.get("courseOffering").get("semester").get("academicYear").get("id"), academicYearId));
+            }
+            if (semesterId != null) {
+                predicates.add(cb.equal(root.get("courseOffering").get("semester").get("id"), semesterId));
+            }
+            if (instructorId != null) {
+                predicates.add(cb.equal(root.get("courseOffering").get("instructor").get("id"), instructorId));
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));

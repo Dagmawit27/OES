@@ -101,7 +101,8 @@ public class DepartmentService {
         @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
         @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
         @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
-        @CacheEvict(value = "courseOfferingById", allEntries = true)
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
     })
     public DepartmentDto updateDepartment(Long id, DepartmentDto dto) {
         Department department = departmentRepository.findById(id)

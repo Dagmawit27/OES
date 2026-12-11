@@ -3,6 +3,7 @@ package com.oes.onlineexamsystem.academic.service;
 import com.oes.onlineexamsystem.academic.dto.CourseOfferingDto;
 import com.oes.onlineexamsystem.academic.entity.*;
 import com.oes.onlineexamsystem.academic.repository.*;
+import com.oes.onlineexamsystem.common.audit.AuditLogService;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.DuplicateResourceException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -26,7 +27,7 @@ public class CourseOfferingService {
     private final ProgramRepository programRepository;
     private final EnrollmentRepository enrollmentRepository;
     private final InstructorService instructorService;
-    private final EnrollmentService enrollmentService;
+    private final AuditLogService auditLogService;
 
     public CourseOfferingService(CourseOfferingRepository courseOfferingRepository,
                                  CourseRepository courseRepository,
@@ -35,7 +36,7 @@ public class CourseOfferingService {
                                  ProgramRepository programRepository,
                                  EnrollmentRepository enrollmentRepository,
                                  InstructorService instructorService,
-                                 EnrollmentService enrollmentService) {
+                                 AuditLogService auditLogService) {
         this.courseOfferingRepository = courseOfferingRepository;
         this.courseRepository = courseRepository;
         this.semesterRepository = semesterRepository;
@@ -43,7 +44,7 @@ public class CourseOfferingService {
         this.programRepository = programRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.instructorService = instructorService;
-        this.enrollmentService = enrollmentService;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional(readOnly = true)
@@ -160,8 +161,17 @@ public class CourseOfferingService {
         Semester semester = semesterRepository.findById(dto.getSemesterId())
                 .orElseThrow(() -> new ResourceNotFoundException("Semester", "id", dto.getSemesterId()));
 
+        if (!Boolean.TRUE.equals(semester.getIsActive())
+                || (semester.getAcademicYear() != null && !Boolean.TRUE.equals(semester.getAcademicYear().getIsActive()))) {
+            throw new BusinessRuleException("Cannot create a course assignment under an inactive semester or academic year.");
+        }
+
         Instructor instructor = instructorRepository.findById(dto.getInstructorId())
                 .orElseThrow(() -> new ResourceNotFoundException("Instructor", "id", dto.getInstructorId()));
+
+        if (instructor.getUser() == null || !Boolean.TRUE.equals(instructor.getUser().getIsActive())) {
+            throw new BusinessRuleException("Assigned instructor account is inactive and cannot be assigned to courses.");
+        }
 
         Program program = resolveProgram(dto.getProgramId());
         validateCourseBelongsToProgramDepartment(course, program);
@@ -178,7 +188,8 @@ public class CourseOfferingService {
                 .build();
 
         CourseOffering saved = courseOfferingRepository.save(offering);
-        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        auditLogService.record("COURSE_ASSIGNMENT_CREATED", "COURSE_OFFERING", saved.getId(),
+                course.getCode() + " (" + semester.getName() + ", Sec " + normalizedSection + ")");
         return mapOfferingWithCount(saved);
     }
 
@@ -189,7 +200,8 @@ public class CourseOfferingService {
         @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
         @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
         @CacheEvict(value = "courseOfferingById", key = "#id"),
-        @CacheEvict(value = "instructorsByScope", allEntries = true)
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
     })
     public CourseOfferingDto updateOffering(Long id, CourseOfferingDto dto) {
         CourseOffering offering = courseOfferingRepository.findById(id)
@@ -210,8 +222,17 @@ public class CourseOfferingService {
         Semester semester = semesterRepository.findById(dto.getSemesterId())
                 .orElseThrow(() -> new ResourceNotFoundException("Semester", "id", dto.getSemesterId()));
 
+        if (!Boolean.TRUE.equals(semester.getIsActive())
+                || (semester.getAcademicYear() != null && !Boolean.TRUE.equals(semester.getAcademicYear().getIsActive()))) {
+            throw new BusinessRuleException("Cannot update a course assignment to an inactive semester or academic year.");
+        }
+
         Instructor instructor = instructorRepository.findById(dto.getInstructorId())
                 .orElseThrow(() -> new ResourceNotFoundException("Instructor", "id", dto.getInstructorId()));
+
+        if (instructor.getUser() == null || !Boolean.TRUE.equals(instructor.getUser().getIsActive())) {
+            throw new BusinessRuleException("Assigned instructor account is inactive and cannot be assigned to courses.");
+        }
 
         Program program = resolveProgram(dto.getProgramId());
         validateCourseBelongsToProgramDepartment(course, program);
@@ -230,7 +251,8 @@ public class CourseOfferingService {
         }
 
         CourseOffering saved = courseOfferingRepository.save(offering);
-        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        auditLogService.record("COURSE_ASSIGNMENT_UPDATED", "COURSE_OFFERING", saved.getId(),
+                course.getCode() + " (" + semester.getName() + ", Sec " + normalizedSection + ")");
         return mapOfferingWithCount(saved);
     }
 
@@ -240,7 +262,8 @@ public class CourseOfferingService {
         @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
         @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
         @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
-        @CacheEvict(value = "courseOfferingById", key = "#id")
+        @CacheEvict(value = "courseOfferingById", key = "#id"),
+        @CacheEvict(value = "examinationById", allEntries = true)
     })
     public CourseOfferingDto toggleOfferingStatus(Long id, Boolean isActive) {
         CourseOffering offering = courseOfferingRepository.findById(id)
@@ -248,7 +271,8 @@ public class CourseOfferingService {
         boolean targetStatus = isActive != null ? isActive : !Boolean.TRUE.equals(offering.getIsActive());
         offering.setIsActive(targetStatus);
         CourseOffering saved = courseOfferingRepository.save(offering);
-        enrollmentService.autoEnrollCohortStudentsInOffering(saved);
+        auditLogService.record(targetStatus ? "COURSE_ASSIGNMENT_ACTIVATED" : "COURSE_ASSIGNMENT_DEACTIVATED",
+                "COURSE_OFFERING", saved.getId(), saved.getCourse().getCode() + " Sec " + saved.getSection());
         return mapOfferingWithCount(saved);
     }
 
@@ -258,7 +282,8 @@ public class CourseOfferingService {
         @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
         @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
         @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
-        @CacheEvict(value = "courseOfferingById", key = "#id")
+        @CacheEvict(value = "courseOfferingById", key = "#id"),
+        @CacheEvict(value = "examinationById", allEntries = true)
     })
     public void deactivateOffering(Long id) {
         CourseOffering offering = courseOfferingRepository.findById(id)

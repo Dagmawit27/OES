@@ -38,10 +38,13 @@ public class SemesterDto implements Serializable {
     private LocalDate endDate;
 
     private Boolean isCurrent;
+    private Boolean isActive;
 
     public static SemesterDto fromEntity(Semester semester) {
         LocalDate today = LocalDate.now();
-        boolean activeByDate = semester.getStartDate() != null
+        boolean activeFlag = Boolean.TRUE.equals(semester.getIsActive());
+        boolean activeByDate = activeFlag
+                && semester.getStartDate() != null
                 && semester.getEndDate() != null
                 && !today.isBefore(semester.getStartDate())
                 && !today.isAfter(semester.getEndDate());
@@ -55,6 +58,7 @@ public class SemesterDto implements Serializable {
                 .startDate(semester.getStartDate())
                 .endDate(semester.getEndDate())
                 .isCurrent(activeByDate)
+                .isActive(activeFlag)
                 .build();
     }
 }

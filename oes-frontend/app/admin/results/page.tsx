@@ -8,8 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { examApi } from "@/lib/api/exam";
+import { academicApi } from "@/lib/api/academic";
 import { resultApi } from "@/lib/api/result";
 import { Examination } from "@/types/exam";
+import {
+  AcademicYear,
+  CourseOffering,
+  Department,
+  Instructor,
+  Program,
+  Semester,
+} from "@/types/academic";
 import { CourseExamRosterItem } from "@/types/result";
 import {
   Award,
@@ -33,6 +42,20 @@ import { toast } from "sonner";
 
 export default function AdminResultsPage() {
   const [exams, setExams] = useState<Examination[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [semesters, setSemesters] = useState<Semester[]>([]);
+  const [instructors, setInstructors] = useState<Instructor[]>([]);
+  const [offerings, setOfferings] = useState<CourseOffering[]>([]);
+
+  const [programFilter, setProgramFilter] = useState<string>("");
+  const [departmentFilter, setDepartmentFilter] = useState<string>("");
+  const [academicYearFilter, setAcademicYearFilter] = useState<string>("");
+  const [semesterFilter, setSemesterFilter] = useState<string>("");
+  const [instructorFilter, setInstructorFilter] = useState<string>("");
+  const [offeringFilter, setOfferingFilter] = useState<string>("");
+
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
   const [roster, setRoster] = useState<CourseExamRosterItem[]>([]);
   const [loadingExams, setLoadingExams] = useState(true);
@@ -40,17 +63,54 @@ export default function AdminResultsPage() {
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
-    loadExaminations();
+    Promise.all([
+      academicApi.getPrograms().catch(() => null),
+      academicApi.getDepartments().catch(() => null),
+      academicApi.getAcademicYears().catch(() => null),
+      academicApi.getAllSemesters().catch(() => null),
+      academicApi.getAllInstructors().catch(() => null),
+      academicApi.getCourseOfferings().catch(() => null),
+    ]).then(([pRes, dRes, yRes, sRes, iRes, oRes]) => {
+      if (pRes?.data) setPrograms(pRes.data);
+      if (dRes?.data) setDepartments(dRes.data);
+      if (yRes?.data) setAcademicYears(yRes.data);
+      if (sRes?.data) setSemesters(sRes.data);
+      if (iRes?.data) setInstructors(iRes.data);
+      if (oRes?.data) setOfferings(oRes.data);
+    });
   }, []);
+
+  useEffect(() => {
+    loadExaminations();
+  }, [
+    programFilter,
+    departmentFilter,
+    academicYearFilter,
+    semesterFilter,
+    instructorFilter,
+    offeringFilter,
+  ]);
 
   const loadExaminations = async () => {
     setLoadingExams(true);
     try {
-      const res = await examApi.getExaminations({ size: 100 });
+      const res = await examApi.getExaminations({
+        programId: programFilter ? Number(programFilter) : undefined,
+        departmentId: departmentFilter ? Number(departmentFilter) : undefined,
+        academicYearId: academicYearFilter ? Number(academicYearFilter) : undefined,
+        semesterId: semesterFilter ? Number(semesterFilter) : undefined,
+        instructorId: instructorFilter ? Number(instructorFilter) : undefined,
+        courseOfferingId: offeringFilter ? Number(offeringFilter) : undefined,
+        size: 100,
+      });
       if (res.success && res.data) {
-        setExams(res.data.content);
-        if (res.data.content.length > 0 && !selectedExamId) {
-          setSelectedExamId(res.data.content[0].id);
+        const list = res.data.content;
+        setExams(list);
+        setSelectedExamId((prev) =>
+          prev && list.some((e) => e.id === prev) ? prev : list[0]?.id ?? null
+        );
+        if (list.length === 0) {
+          setRoster([]);
         }
       }
     } catch (err: any) {
@@ -131,28 +191,148 @@ export default function AdminResultsPage() {
             </Button>
           </div>
 
-          {/* Exam Selector */}
-          <Card className="border-slate-200 shadow-xs">
-            <CardContent className="pt-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {/* Multi-Filter Academic Results Bar & Exam Selector */}
+          <Card className="border-slate-200 bg-white shadow-xs animate-in fade-in duration-200">
+            <CardContent className="pt-6 space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Degree Program
+                  </label>
+                  <select
+                    value={programFilter}
+                    onChange={(e) => {
+                      setProgramFilter(e.target.value);
+                      setDepartmentFilter("");
+                    }}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Programs</option>
+                    {programs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Department
+                  </label>
+                  <select
+                    value={departmentFilter}
+                    onChange={(e) => setDepartmentFilter(e.target.value)}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Departments</option>
+                    {departments
+                      .filter((d) => !programFilter || d.programId === Number(programFilter))
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Academic Year
+                  </label>
+                  <select
+                    value={academicYearFilter}
+                    onChange={(e) => {
+                      setAcademicYearFilter(e.target.value);
+                      setSemesterFilter("");
+                    }}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Years</option>
+                    {academicYears.map((ay) => (
+                      <option key={ay.id} value={ay.id}>
+                        {ay.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Semester
+                  </label>
+                  <select
+                    value={semesterFilter}
+                    onChange={(e) => setSemesterFilter(e.target.value)}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Semesters</option>
+                    {semesters
+                      .filter((s) => !academicYearFilter || s.academicYearId === Number(academicYearFilter))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.academicYearName})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Instructor
+                  </label>
+                  <select
+                    value={instructorFilter}
+                    onChange={(e) => setInstructorFilter(e.target.value)}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Instructors</option>
+                    {instructors.map((ins) => (
+                      <option key={ins.id} value={ins.id}>
+                        {ins.userFullName} ({ins.employeeId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                    Course Assignment
+                  </label>
+                  <select
+                    value={offeringFilter}
+                    onChange={(e) => setOfferingFilter(e.target.value)}
+                    className="w-full text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-900"
+                  >
+                    <option value="">All Course Assignments</option>
+                    {offerings.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        {co.courseCode} · Sec {co.section}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100">
                 <div className="flex items-center gap-3 flex-1">
-                  <FileSpreadsheet className="h-5 w-5 text-primary shrink-0" />
+                  <FileSpreadsheet className="h-5 w-5 text-blue-600 shrink-0" />
                   <div className="flex-1 max-w-md">
                     <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 block mb-1">
-                      Filter Examination
+                      Select Examination ({exams.length} matching)
                     </label>
                     <select
                       value={selectedExamId || ""}
                       onChange={(e) => setSelectedExamId(Number(e.target.value))}
                       disabled={loadingExams || exams.length === 0}
-                      className="w-full text-sm font-medium rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary shadow-xs"
+                      className="w-full text-sm font-medium rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
                     >
                       {exams.length === 0 ? (
-                        <option value="">No examinations found</option>
+                        <option value="">No examinations found for selected filters</option>
                       ) : (
                         exams.map((ex) => (
                           <option key={ex.id} value={ex.id}>
-                            {ex.title} ({ex.courseCode || "Course"}) - {ex.status}
+                            {ex.title} ({ex.courseCode || "Course"} · Sec {ex.section || "A"}) - {ex.status}
                           </option>
                         ))
                       )}
@@ -161,14 +341,26 @@ export default function AdminResultsPage() {
                 </div>
 
                 {selectedExam && (
-                  <div className="flex items-center gap-6 text-sm text-slate-600 bg-slate-50 px-4 py-2.5 rounded-lg border border-slate-200/60">
+                  <div className="flex flex-wrap items-center gap-5 text-sm text-slate-600 bg-blue-50/40 px-4 py-2.5 rounded-lg border border-blue-200/60">
                     <div>
-                      <span className="text-slate-400 text-xs block">Course</span>
-                      <span className="font-semibold">{selectedExam.courseName || "General"}</span>
+                      <span className="text-slate-400 text-xs block">Course &amp; Dept</span>
+                      <span className="font-semibold text-slate-900">
+                        {selectedExam.courseName || "General"}
+                        {selectedExam.departmentName ? ` (${selectedExam.departmentName})` : ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-xs block">Term</span>
+                      <span className="font-semibold text-slate-800">
+                        {selectedExam.academicYearName ? `${selectedExam.academicYearName} · ` : ""}
+                        {selectedExam.semesterName || "—"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 text-xs block">Total Marks</span>
-                      <span className="font-semibold font-mono">{Number(selectedExam.totalMarks).toFixed(2)}</span>
+                      <span className="font-semibold font-mono text-blue-700">
+                        {Number(selectedExam.totalMarks).toFixed(2)}
+                      </span>
                     </div>
                   </div>
                 )}

@@ -6,6 +6,7 @@ import com.oes.onlineexamsystem.academic.entity.AcademicYear;
 import com.oes.onlineexamsystem.academic.entity.Semester;
 import com.oes.onlineexamsystem.academic.repository.AcademicYearRepository;
 import com.oes.onlineexamsystem.academic.repository.SemesterRepository;
+import com.oes.onlineexamsystem.common.audit.AuditLogService;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.DuplicateResourceException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
@@ -27,10 +28,14 @@ public class AcademicYearService {
 
     private final AcademicYearRepository academicYearRepository;
     private final SemesterRepository semesterRepository;
+    private final AuditLogService auditLogService;
 
-    public AcademicYearService(AcademicYearRepository academicYearRepository, SemesterRepository semesterRepository) {
+    public AcademicYearService(AcademicYearRepository academicYearRepository,
+                               SemesterRepository semesterRepository,
+                               AuditLogService auditLogService) {
         this.academicYearRepository = academicYearRepository;
         this.semesterRepository = semesterRepository;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional(readOnly = true)
@@ -72,9 +77,80 @@ public class AcademicYearService {
                 .startDate(dto.getStartDate())
                 .endDate(dto.getEndDate())
                 .isCurrent(false)
+                .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .build();
 
-        return AcademicYearDto.fromEntity(academicYearRepository.save(year));
+        AcademicYear saved = academicYearRepository.save(year);
+        auditLogService.record("ACADEMIC_YEAR_CREATED", "ACADEMIC_YEAR", saved.getId(), saved.getName());
+        return AcademicYearDto.fromEntity(saved);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "academicYears", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true),
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
+    })
+    public AcademicYearDto updateAcademicYear(Long id, AcademicYearDto dto) {
+        AcademicYear year = academicYearRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("AcademicYear", "id", id));
+
+        if (!dto.getEndDate().isAfter(dto.getStartDate())) {
+            throw new BusinessRuleException("Academic year end date must be after start date");
+        }
+        academicYearRepository.findByName(dto.getName().trim())
+                .filter(existing -> !existing.getId().equals(id))
+                .ifPresent(existing -> {
+                    throw new DuplicateResourceException("AcademicYear", "name", dto.getName());
+                });
+
+        List<Semester> childSemesters = semesterRepository.findByAcademicYearId(id);
+        for (Semester s : childSemesters) {
+            if (s.getStartDate().isBefore(dto.getStartDate()) || s.getEndDate().isAfter(dto.getEndDate())) {
+                throw new BusinessRuleException("Cannot shrink Academic Year dates because existing semester '"
+                        + s.getName() + "' (" + s.getStartDate() + " to " + s.getEndDate()
+                        + ") would fall outside the new range.");
+            }
+        }
+
+        year.setName(dto.getName().trim());
+        year.setStartDate(dto.getStartDate());
+        year.setEndDate(dto.getEndDate());
+        if (dto.getIsActive() != null) {
+            year.setIsActive(dto.getIsActive());
+        }
+        AcademicYear saved = academicYearRepository.save(year);
+        auditLogService.record("ACADEMIC_YEAR_UPDATED", "ACADEMIC_YEAR", saved.getId(), saved.getName());
+        return AcademicYearDto.fromEntity(saved);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "academicYears", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true),
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
+    })
+    public AcademicYearDto toggleAcademicYearStatus(Long id, Boolean isActive) {
+        AcademicYear year = academicYearRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("AcademicYear", "id", id));
+        boolean target = isActive != null ? isActive : !Boolean.TRUE.equals(year.getIsActive());
+        year.setIsActive(target);
+        AcademicYear saved = academicYearRepository.save(year);
+        auditLogService.record(target ? "ACADEMIC_YEAR_ACTIVATED" : "ACADEMIC_YEAR_DEACTIVATED",
+                "ACADEMIC_YEAR", saved.getId(), saved.getName());
+        return AcademicYearDto.fromEntity(saved);
     }
 
     @Transactional(readOnly = true)
@@ -129,9 +205,96 @@ public class AcademicYearService {
                 .startDate(dto.getStartDate())
                 .endDate(dto.getEndDate())
                 .isCurrent(false)
+                .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .build();
 
-        return SemesterDto.fromEntity(semesterRepository.save(semester));
+        Semester saved = semesterRepository.save(semester);
+        auditLogService.record("SEMESTER_CREATED", "SEMESTER", saved.getId(),
+                saved.getName() + " (" + academicYear.getName() + ")");
+        return SemesterDto.fromEntity(saved);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
+    })
+    public SemesterDto updateSemester(Long id, SemesterDto dto) {
+        Semester semester = semesterRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Semester", "id", id));
+
+        if (!dto.getEndDate().isAfter(dto.getStartDate())) {
+            throw new BusinessRuleException("Semester end date must be after start date");
+        }
+
+        Long targetYearId = dto.getAcademicYearId() != null
+                ? dto.getAcademicYearId()
+                : semester.getAcademicYear().getId();
+        AcademicYear academicYear = academicYearRepository.findById(targetYearId)
+                .orElseThrow(() -> new ResourceNotFoundException("AcademicYear", "id", targetYearId));
+
+        if (dto.getStartDate().isBefore(academicYear.getStartDate())
+                || dto.getEndDate().isAfter(academicYear.getEndDate())) {
+            throw new BusinessRuleException("Semester dates (" + dto.getStartDate() + " to " + dto.getEndDate()
+                    + ") must stay inside the selected Academic Year '" + academicYear.getName()
+                    + "' (" + academicYear.getStartDate() + " to " + academicYear.getEndDate() + ").");
+        }
+
+        List<Semester> existingSemesters = semesterRepository.findByAcademicYearId(academicYear.getId());
+        for (Semester existing : existingSemesters) {
+            if (existing.getId().equals(id)) {
+                continue;
+            }
+            if (existing.getSemesterNumber().equals(dto.getSemesterNumber())) {
+                throw new DuplicateResourceException("Semester", "semesterNumber", dto.getSemesterNumber());
+            }
+            boolean overlaps = !dto.getEndDate().isBefore(existing.getStartDate())
+                    && !dto.getStartDate().isAfter(existing.getEndDate());
+            if (overlaps) {
+                throw new BusinessRuleException("Semester dates overlap with existing semester '"
+                        + existing.getName() + "' (" + existing.getStartDate() + " to " + existing.getEndDate() + ").");
+            }
+        }
+
+        semester.setAcademicYear(academicYear);
+        semester.setName(dto.getName().trim());
+        semester.setSemesterNumber(dto.getSemesterNumber());
+        semester.setStartDate(dto.getStartDate());
+        semester.setEndDate(dto.getEndDate());
+        if (dto.getIsActive() != null) {
+            semester.setIsActive(dto.getIsActive());
+        }
+        Semester saved = semesterRepository.save(semester);
+        auditLogService.record("SEMESTER_UPDATED", "SEMESTER", saved.getId(), saved.getName());
+        return SemesterDto.fromEntity(saved);
+    }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "semestersByAcademicYear", allEntries = true),
+        @CacheEvict(value = "semesters", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
+    })
+    public SemesterDto toggleSemesterStatus(Long id, Boolean isActive) {
+        Semester semester = semesterRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Semester", "id", id));
+        boolean target = isActive != null ? isActive : !Boolean.TRUE.equals(semester.getIsActive());
+        semester.setIsActive(target);
+        Semester saved = semesterRepository.save(semester);
+        auditLogService.record(target ? "SEMESTER_ACTIVATED" : "SEMESTER_DEACTIVATED",
+                "SEMESTER", saved.getId(), saved.getName());
+        return SemesterDto.fromEntity(saved);
     }
 
     /**
@@ -144,6 +307,12 @@ public class AcademicYearService {
         if (targetSemester == null) {
             return;
         }
+        if (!Boolean.TRUE.equals(targetSemester.getIsActive())
+                || (targetSemester.getAcademicYear() != null
+                    && !Boolean.TRUE.equals(targetSemester.getAcademicYear().getIsActive()))) {
+            throw new BusinessRuleException("Cannot create or schedule an examination in an inactive semester or academic year ('"
+                    + targetSemester.getName() + "').");
+        }
 
         LocalDate today = LocalDate.now();
         if (targetSemester.getEndDate() != null && targetSemester.getEndDate().isBefore(today)) {
@@ -151,7 +320,10 @@ public class AcademicYearService {
                     + targetSemester.getName() + "' (ended " + targetSemester.getEndDate() + ").");
         }
 
-        List<Semester> allSemesters = semesterRepository.findAll();
+        List<Semester> allSemesters = semesterRepository.findAll().stream()
+                .filter(s -> Boolean.TRUE.equals(s.getIsActive())
+                        && (s.getAcademicYear() == null || Boolean.TRUE.equals(s.getAcademicYear().getIsActive())))
+                .toList();
         List<Semester> activeSemesters = allSemesters.stream()
                 .filter(s -> s.getStartDate() != null && s.getEndDate() != null
                         && !today.isBefore(s.getStartDate()) && !today.isAfter(s.getEndDate()))

@@ -33,10 +33,15 @@ public class StudentDto {
     private Long academicYearId;
     private String academicYearName;
 
+    private Long admissionAcademicYearId;
+    private String admissionAcademicYearName;
+
     @NotBlank(message = "Registration number is required")
     private String registrationNumber;
 
     private Integer yearOfStudy;
+    private String section;
+    private Boolean isActive;
 
     public static StudentDto fromEntity(Student student) {
         return StudentDto.builder()
@@ -52,8 +57,12 @@ public class StudentDto {
                 .departmentCode(student.getDepartment() != null ? student.getDepartment().getCode() : null)
                 .academicYearId(student.getAcademicYear() != null ? student.getAcademicYear().getId() : null)
                 .academicYearName(student.getAcademicYear() != null ? student.getAcademicYear().getName() : null)
+                .admissionAcademicYearId(student.getAdmissionAcademicYear() != null ? student.getAdmissionAcademicYear().getId() : null)
+                .admissionAcademicYearName(student.getAdmissionAcademicYear() != null ? student.getAdmissionAcademicYear().getName() : null)
                 .registrationNumber(student.getRegistrationNumber())
                 .yearOfStudy(student.getYearOfStudy())
+                .section(student.getSection())
+                .isActive(student.getIsActive())
                 .build();
     }
 }

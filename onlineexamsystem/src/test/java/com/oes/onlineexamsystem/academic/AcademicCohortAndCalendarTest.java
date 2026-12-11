@@ -1,15 +1,19 @@
 package com.oes.onlineexamsystem.academic;
 
+import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentRequest;
+import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentResultDto;
+import com.oes.onlineexamsystem.academic.dto.EligibleStudentDto;
 import com.oes.onlineexamsystem.academic.dto.SemesterDto;
 import com.oes.onlineexamsystem.academic.entity.*;
 import com.oes.onlineexamsystem.academic.repository.*;
 import com.oes.onlineexamsystem.academic.service.AcademicYearService;
 import com.oes.onlineexamsystem.academic.service.EnrollmentService;
+import com.oes.onlineexamsystem.common.audit.AuditLogService;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
+import com.oes.onlineexamsystem.user.entity.User;
 import com.oes.onlineexamsystem.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -40,10 +44,12 @@ class AcademicCohortAndCalendarTest {
     private ProgramRepository programRepository;
     @Mock
     private InstructorRepository instructorRepository;
+    @Mock
+    private AuditLogService auditLogService;
 
     @Test
     void semesterCannotExceedParentAcademicYearDatesOrOverlap() {
-        AcademicYearService service = new AcademicYearService(academicYearRepository, semesterRepository);
+        AcademicYearService service = new AcademicYearService(academicYearRepository, semesterRepository, auditLogService);
         LocalDate yearStart = LocalDate.now().plusDays(10);
         LocalDate yearEnd = LocalDate.now().plusDays(200);
         AcademicYear year = AcademicYear.builder()
@@ -51,6 +57,7 @@ class AcademicCohortAndCalendarTest {
                 .name("2027")
                 .startDate(yearStart)
                 .endDate(yearEnd)
+                .isActive(true)
                 .build();
 
         when(academicYearRepository.findById(1L)).thenReturn(Optional.of(year));
@@ -71,6 +78,7 @@ class AcademicCohortAndCalendarTest {
                 .semesterNumber(1)
                 .startDate(yearStart)
                 .endDate(yearStart.plusDays(80))
+                .isActive(true)
                 .build();
         when(semesterRepository.findByAcademicYearId(1L)).thenReturn(List.of(existingSem1));
 
@@ -97,20 +105,21 @@ class AcademicCohortAndCalendarTest {
         });
         SemesterDto created = service.createSemester(validSem2);
         assertEquals(11L, created.getId());
+        assertTrue(Boolean.TRUE.equals(created.getIsActive()));
     }
 
     @Test
     void examValidationAllowsOnlyActiveOrNextUpcomingSemesterAndInBoundsDate() {
-        AcademicYearService service = new AcademicYearService(academicYearRepository, semesterRepository);
+        AcademicYearService service = new AcademicYearService(academicYearRepository, semesterRepository, auditLogService);
         LocalDate today = LocalDate.now();
+        AcademicYear activeYear = AcademicYear.builder().id(1L).name("2027").isActive(true).build();
 
-        // Case 1: Active Semester exists -> block Semester 2
         Semester activeSem1 = Semester.builder()
-                .id(1L).name("Semester 1").semesterNumber(1)
-                .startDate(today.minusDays(5)).endDate(today.plusDays(60)).build();
+                .id(1L).academicYear(activeYear).name("Semester 1").semesterNumber(1)
+                .startDate(today.minusDays(5)).endDate(today.plusDays(60)).isActive(true).build();
         Semester futureSem2 = Semester.builder()
-                .id(2L).name("Semester 2").semesterNumber(2)
-                .startDate(today.plusDays(61)).endDate(today.plusDays(150)).build();
+                .id(2L).academicYear(activeYear).name("Semester 2").semesterNumber(2)
+                .startDate(today.plusDays(61)).endDate(today.plusDays(150)).isActive(true).build();
         when(semesterRepository.findAll()).thenReturn(List.of(activeSem1, futureSem2));
 
         assertDoesNotThrow(() -> service.validateSemesterAllowedForExam(activeSem1, today.plusDays(10)));
@@ -119,55 +128,93 @@ class AcademicCohortAndCalendarTest {
         assertThrows(BusinessRuleException.class,
                 () -> service.validateSemesterAllowedForExam(futureSem2, today.plusDays(70)));
 
-        // Case 2: No active semester yet -> allow earliest upcoming Sem 1, block Sem 2
         Semester upcomingSem1 = Semester.builder()
-                .id(3L).name("2027 Semester 1").semesterNumber(1)
-                .startDate(today.plusDays(10)).endDate(today.plusDays(180)).build();
+                .id(3L).academicYear(activeYear).name("2027 Semester 1").semesterNumber(1)
+                .startDate(today.plusDays(10)).endDate(today.plusDays(180)).isActive(true).build();
         Semester upcomingSem2 = Semester.builder()
-                .id(4L).name("2027 Semester 2").semesterNumber(2)
-                .startDate(today.plusDays(181)).endDate(today.plusDays(350)).build();
+                .id(4L).academicYear(activeYear).name("2027 Semester 2").semesterNumber(2)
+                .startDate(today.plusDays(181)).endDate(today.plusDays(350)).isActive(true).build();
         when(semesterRepository.findAll()).thenReturn(List.of(upcomingSem2, upcomingSem1));
 
         assertDoesNotThrow(() -> service.validateSemesterAllowedForExam(upcomingSem1, today.plusDays(20)));
         assertThrows(BusinessRuleException.class,
                 () -> service.validateSemesterAllowedForExam(upcomingSem2, today.plusDays(200)));
+
+        Semester inactiveSem = Semester.builder()
+                .id(5L).academicYear(activeYear).name("Disabled").semesterNumber(3)
+                .startDate(today.plusDays(10)).endDate(today.plusDays(180)).isActive(false).build();
+        assertThrows(BusinessRuleException.class,
+                () -> service.validateSemesterAllowedForExam(inactiveSem, today.plusDays(20)));
     }
 
     @Test
-    void autoEnrollMatchesCohortOfferingsAndPreservesSingleCourseDeactivations() {
+    void eligibleIdentificationMatchesSectionAndBulkConfirmRespectsCrossDepartmentRules() {
         EnrollmentService service = new EnrollmentService(
                 enrollmentRepository,
                 studentRepository,
                 courseOfferingRepository,
                 userRepository,
                 programRepository,
-                instructorRepository
+                instructorRepository,
+                auditLogService
         );
 
-        Department dept = Department.builder().id(5L).name("CS").build();
-        AcademicYear ay = AcademicYear.builder().id(2L).name("2027").build();
-        Student student = Student.builder()
-                .id(100L)
-                .department(dept)
-                .academicYear(ay)
-                .yearOfStudy(2)
+        Program csProg = Program.builder().id(1L).code("CS").name("BSc CS").build();
+        Program itProg = Program.builder().id(2L).code("IT").name("BSc IT").build();
+        Department compDept = Department.builder().id(5L).code("COMP").name("Computing").program(csProg).build();
+        Department itDept = Department.builder().id(6L).code("ITD").name("IT Dept").program(itProg).build();
+        AcademicYear ay = AcademicYear.builder().id(2L).name("2026/2027").isActive(true).build();
+        Semester sem1 = Semester.builder().id(3L).name("Sem 1").academicYear(ay).isActive(true).build();
+        Course cs202 = Course.builder().id(8L).code("CS202").name("Database Systems").department(compDept).build();
+
+        CourseOffering offering = CourseOffering.builder()
+                .id(11L)
+                .course(cs202)
+                .program(csProg)
+                .semester(sem1)
+                .studentYearLevel(2)
+                .section("A")
+                .maxStudents(50)
+                .isActive(true)
                 .build();
 
-        CourseOffering c1 = CourseOffering.builder().id(11L).maxStudents(50).isActive(true).build();
-        CourseOffering c2 = CourseOffering.builder().id(12L).maxStudents(50).isActive(true).build();
+        User u1 = User.builder().id(1L).firstName("Student").lastName("A").email("a@college.edu").isActive(true).build();
+        User u2 = User.builder().id(2L).firstName("Student").lastName("C").email("c@college.edu").isActive(true).build();
+        User u3 = User.builder().id(3L).firstName("Student").lastName("D").email("d@college.edu").isActive(true).build();
 
-        when(courseOfferingRepository.findMatchingActiveOfferingsForCohort(5L, 2L, 2))
-                .thenReturn(List.of(c1, c2));
-        // c1 has no prior enrollment; c2 was previously DROPPED by admin -> must NOT be re-enrolled automatically
-        when(enrollmentRepository.existsByStudentIdAndCourseOfferingId(100L, 11L)).thenReturn(false);
-        when(enrollmentRepository.existsByStudentIdAndCourseOfferingId(100L, 12L)).thenReturn(true);
+        Student cs001 = Student.builder()
+                .id(101L).user(u1).registrationNumber("CS001").program(csProg).department(compDept)
+                .academicYear(ay).yearOfStudy(2).section("A").isActive(true).build();
+        Student cs003 = Student.builder()
+                .id(102L).user(u2).registrationNumber("CS003").program(csProg).department(compDept)
+                .academicYear(ay).yearOfStudy(2).section("B").isActive(true).build();
+        Student it001 = Student.builder()
+                .id(103L).user(u3).registrationNumber("IT001").program(itProg).department(itDept)
+                .academicYear(ay).yearOfStudy(2).section("A").isActive(true).build();
+
+        when(courseOfferingRepository.findById(11L)).thenReturn(Optional.of(offering));
+        when(enrollmentRepository.findByCourseOfferingId(11L)).thenReturn(List.of());
+        when(studentRepository.findScopedStudents(null, null, null, null, null, true))
+                .thenReturn(List.of(cs001, cs003, it001));
+
+        List<EligibleStudentDto> eligible = service.getEligibleStudentsForOffering(11L, true);
+        assertEquals(3, eligible.size());
+        assertTrue(eligible.stream().filter(e -> e.getStudentId().equals(101L)).findFirst().orElseThrow().isRecommendedSelected());
+        assertFalse(eligible.stream().filter(e -> e.getStudentId().equals(102L)).findFirst().orElseThrow().isRecommendedSelected());
+        assertFalse(eligible.stream().filter(e -> e.getStudentId().equals(103L)).findFirst().orElseThrow().isRecommendedSelected());
+
         when(enrollmentRepository.countByCourseOfferingIdAndStatus(11L, EnrollmentStatus.ACTIVE)).thenReturn(0L);
+        when(studentRepository.findById(101L)).thenReturn(Optional.of(cs001));
+        when(studentRepository.findById(103L)).thenReturn(Optional.of(it001));
+        when(enrollmentRepository.findByStudentIdAndCourseOfferingId(101L, 11L)).thenReturn(Optional.empty());
 
-        service.autoEnrollStudentInCohortOfferings(student);
-
-        ArgumentCaptor<Enrollment> captor = ArgumentCaptor.forClass(Enrollment.class);
-        verify(enrollmentRepository, times(1)).save(captor.capture());
-        assertEquals(11L, captor.getValue().getCourseOffering().getId());
-        assertEquals(EnrollmentStatus.ACTIVE, captor.getValue().getStatus());
+        BulkEnrollmentResultDto result = service.confirmBulkEnrollment(BulkEnrollmentRequest.builder()
+                .courseOfferingId(11L)
+                .studentIds(List.of(101L, 103L))
+                .allowCrossDepartment(false)
+                .reason("Cohort review")
+                .build());
+        assertEquals(1, result.getEnrolledCount());
+        assertEquals(1, result.getFailedCount());
     }
 }

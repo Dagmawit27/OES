@@ -461,10 +461,24 @@ public class ExamScheduleService {
         Student student = studentRepository.findByUserId(userId)
                 .orElseThrow(() -> new BusinessRuleException("Authenticated user is not registered as a student."));
 
+        if (!Boolean.TRUE.equals(student.getIsActive())) {
+            return List.of();
+        }
+
         List<ExamEligibility> eligibilities = eligibilityRepository.findByStudentUserIdWithSchedule(userId);
         Instant now = Instant.now();
 
         return eligibilities.stream()
+                .filter(ee -> {
+                    Examination ex = ee.getSchedule() != null ? ee.getSchedule().getExamination() : null;
+                    if (ex == null || ex.getCourseOffering() == null) {
+                        return true;
+                    }
+                    return enrollmentRepository
+                            .findByStudentIdAndCourseOfferingId(student.getId(), ex.getCourseOffering().getId())
+                            .map(en -> en.getStatus() == EnrollmentStatus.ACTIVE)
+                            .orElse(false);
+                })
                 .map(ee -> {
                     ExamSchedule s = ee.getSchedule();
                     Examination ex = s.getExamination();
@@ -574,8 +588,13 @@ public class ExamScheduleService {
         List<Enrollment> enrollments = enrollmentRepository.findByCourseOfferingId(offeringId);
 
         for (Enrollment en : enrollments) {
+            if (en.getStatus() != EnrollmentStatus.ACTIVE) {
+                continue;
+            }
             Student student = en.getStudent();
-            if (student != null && !eligibilityRepository.existsByScheduleIdAndStudentId(schedule.getId(), student.getId())) {
+            if (student != null
+                    && Boolean.TRUE.equals(student.getIsActive())
+                    && !eligibilityRepository.existsByScheduleIdAndStudentId(schedule.getId(), student.getId())) {
                 ExamEligibility eligibility = ExamEligibility.builder()
                         .schedule(schedule)
                         .student(student)

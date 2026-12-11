@@ -1,5 +1,6 @@
 package com.oes.onlineexamsystem.academic.entity;
 
+import com.oes.onlineexamsystem.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -38,6 +39,18 @@ public class Enrollment {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 30, nullable = false)
     private EnrollmentStatus status = EnrollmentStatus.ACTIVE;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "enrollment_source", length = 30, nullable = false)
+    private EnrollmentSource enrollmentSource = EnrollmentSource.MANUAL;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_id")
+    private User createdBy;
+
+    @Column(name = "reason", columnDefinition = "TEXT")
+    private String reason;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
