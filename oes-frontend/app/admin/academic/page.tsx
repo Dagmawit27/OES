@@ -71,6 +71,8 @@ import {
   UserPlus,
   UserMinus,
   X,
+  ArrowLeft,
+  ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -336,18 +338,14 @@ export default function AdminAcademicHubPage() {
     });
   }, [semesters, todayIso]);
 
-  // Auto-select date-active semester only once a Degree Program is selected
+  // Keep cascade clean when Degree Program is cleared; do NOT auto-skip drill-down levels
   useEffect(() => {
     if (!selectedProgramId) {
       setSelectedSemesterId(null);
-      return;
+      setSelectedDepartmentId(null);
+      setSelectedOfferingId(null);
     }
-    setSelectedSemesterId((prev) => {
-      if (prev && orderedSemesters.some((s) => s.id === prev)) return prev;
-      const activeByDate = orderedSemesters.find((s) => isSemesterActiveByDate(s, todayIso));
-      return activeByDate?.id ?? orderedSemesters[0]?.id ?? null;
-    });
-  }, [selectedProgramId, orderedSemesters, todayIso]);
+  }, [selectedProgramId]);
 
   const filteredPrograms = useMemo(() => {
     const q = programSearch.trim().toLowerCase();
@@ -373,17 +371,12 @@ export default function AdminAcademicHubPage() {
     [departments, selectedProgram]
   );
 
-  // Auto-select first department inside the selected Degree Program
   useEffect(() => {
-    if (!selectedProgramId) {
+    if (selectedDepartmentId && !selectedProgramDepartments.some((d) => d.id === selectedDepartmentId)) {
       setSelectedDepartmentId(null);
-      return;
+      setSelectedOfferingId(null);
     }
-    setSelectedDepartmentId((prev) => {
-      if (prev && selectedProgramDepartments.some((d) => d.id === prev)) return prev;
-      return selectedProgramDepartments[0]?.id ?? null;
-    });
-  }, [selectedProgramId, selectedProgramDepartments]);
+  }, [selectedDepartmentId, selectedProgramDepartments]);
 
   const selectedDepartment = useMemo(
     () => selectedProgramDepartments.find((d) => d.id === selectedDepartmentId) || null,
@@ -660,9 +653,11 @@ export default function AdminAcademicHubPage() {
     [displayedInstructors, facultyPage]
   );
 
-  // Scope Switch Handlers
+  // Scope Switch Handlers (Drill-Down Navigation)
   const handleSelectProgram = (programId: number) => {
     setSelectedProgramId(programId);
+    setSelectedSemesterId(null);
+    setSelectedDepartmentId(null);
     setSelectedOfferingId(null);
     setRecordSearch("");
     setImportResult(null);
@@ -670,6 +665,7 @@ export default function AdminAcademicHubPage() {
 
   const handleSelectSemester = (semesterId: number) => {
     setSelectedSemesterId(semesterId);
+    setSelectedDepartmentId(null);
     setSelectedOfferingId(null);
     setRecordSearch("");
   };
@@ -678,6 +674,25 @@ export default function AdminAcademicHubPage() {
     setSelectedDepartmentId(departmentId);
     setSelectedOfferingId(null);
     setRecordSearch("");
+  };
+
+  const handleSelectOffering = (offeringId: number) => {
+    setSelectedOfferingId(offeringId);
+    setRecordsTab("students");
+    setRecordSearch("");
+  };
+
+  const handleBackStep = () => {
+    setRecordSearch("");
+    if (selectedOfferingId !== null) {
+      setSelectedOfferingId(null);
+    } else if (selectedDepartmentId !== null) {
+      setSelectedDepartmentId(null);
+    } else if (selectedSemesterId !== null) {
+      setSelectedSemesterId(null);
+    } else if (selectedProgramId !== null) {
+      setSelectedProgramId(null);
+    }
   };
 
   // Modal Open Helpers
@@ -1449,226 +1464,339 @@ export default function AdminAcademicHubPage() {
             onOpenAddInstructor={openAddInstructorModal}
           />
         ) : (
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
-            {/* LEFT SIDEBAR PANEL: Degree Programs Scope Selector (5 per page + Full Screen button) */}
-            <aside className="w-full lg:w-[295px] xl:w-[310px] shrink-0 lg:sticky lg:top-6 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-slate-900">Degree Programs</h2>
-                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                      {programs.length}
-                    </span>
+          <div className="space-y-5">
+            {/* TOP BACK + CLICKABLE BREADCRUMB NAVIGATION BAR (Levels 1 -> 4) */}
+            {selectedProgram && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleBackStep}
+                    className="h-8 px-3 bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 font-semibold gap-1.5"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Back
+                  </Button>
+
+                  <nav aria-label="Academic drill-down breadcrumb" className="flex flex-wrap items-center gap-1.5 pl-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProgramId(null);
+                        setSelectedSemesterId(null);
+                        setSelectedDepartmentId(null);
+                        setSelectedOfferingId(null);
+                        setRecordSearch("");
+                      }}
+                      className="text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                    >
+                      Programs
+                    </button>
+
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    {selectedSemester ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSemesterId(null);
+                          setSelectedDepartmentId(null);
+                          setSelectedOfferingId(null);
+                          setRecordSearch("");
+                        }}
+                        className="text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                      >
+                        {selectedProgram.name}
+                      </button>
+                    ) : (
+                      <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                        {selectedProgram.name}
+                      </span>
+                    )}
+
+                    {selectedSemester && (
+                      <>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        {selectedDepartment ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDepartmentId(null);
+                              setSelectedOfferingId(null);
+                              setRecordSearch("");
+                            }}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                          >
+                            {selectedSemester.academicYearName
+                              ? `${selectedSemester.academicYearName} - ${selectedSemester.name}`
+                              : selectedSemester.name}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                            {selectedSemester.academicYearName
+                              ? `${selectedSemester.academicYearName} - ${selectedSemester.name}`
+                              : selectedSemester.name}
+                          </span>
+                        )}
+                      </>
+                    )}
+
+                    {selectedDepartment && (
+                      <>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        {selectedOffering ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOfferingId(null);
+                              setRecordSearch("");
+                            }}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                          >
+                            {selectedDepartment.name}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                            {selectedDepartment.name}
+                          </span>
+                        )}
+                      </>
+                    )}
+
+                    {selectedOffering && (
+                      <>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                          {selectedOffering.courseCode} · {selectedOffering.courseName} (Sec{" "}
+                          {selectedOffering.section})
+                        </span>
+                      </>
+                    )}
+                  </nav>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedProgramId(null)}
+                  className="text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 h-8 gap-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  All Programs
+                </Button>
+              </div>
+            )}
+
+            {/* LEVEL 0: ONLY DEGREE PROGRAMS UNTIL ONE IS SELECTED */}
+            {!selectedProgram ? (
+              <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 animate-in fade-in duration-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-slate-900">1. Select Degree Program</h2>
+                      <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                        {programs.length}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Choose a degree program to browse its Academic Years &amp; Semesters, Departments, Course Assignments, Students, and Instructors.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Input
+                        value={programSearch}
+                        onChange={(e) => setProgramSearch(e.target.value)}
+                        placeholder="Search programs or codes..."
+                        className="pl-9 h-9 w-52 bg-slate-50/70 border-slate-200 text-xs focus:bg-white"
+                      />
+                    </div>
+                    <FullScreenToggleButton
+                      isFullScreen={false}
+                      onToggle={() => setFullscreenList("programs")}
+                      title="Open Degree Programs in Full Screen"
+                    />
+                    <Button
+                      type="button"
+                      onClick={openCreateProgramModal}
+                      className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-9 px-3.5 rounded-xl shadow-xs gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Program
+                    </Button>
                   </div>
                 </div>
 
-                <FullScreenToggleButton
-                  isFullScreen={false}
-                  onToggle={() => setFullscreenList("programs")}
-                  title="Open Degree Programs in Full Screen"
-                />
-              </div>
-
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  value={programSearch}
-                  onChange={(e) => setProgramSearch(e.target.value)}
-                  placeholder="Search programs or codes..."
-                  className="pl-9 h-9 bg-slate-50/70 border-slate-200 text-xs focus:bg-white"
-                />
-              </div>
-
-              {loading ? (
-                <div className="space-y-2.5">
-                  {[1, 2, 3].map((idx) => (
-                    <div
-                      key={idx}
-                      className="h-24 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60"
-                    />
-                  ))}
-                </div>
-              ) : pagedPrograms.items.length === 0 ? (
-                <div className="py-8 px-3 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
-                  <p className="text-sm font-semibold text-slate-700">
-                    {programs.length === 0 ? "No Degree Programs Found" : "No Matching Programs"}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {pagedPrograms.items.map((p) => {
-                    const isSelected = p.id === selectedProgramId;
-                    return (
-                      <button
+                {loading ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {[1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className="h-28 rounded-xl bg-slate-100 animate-pulse border border-slate-200/60"
+                      />
+                    ))}
+                  </div>
+                ) : pagedPrograms.items.length === 0 ? (
+                  <div className="py-12 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 space-y-2">
+                    <GraduationCap className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-700">
+                      {programs.length === 0 ? "No Degree Programs Found" : "No Matching Programs"}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                    {pagedPrograms.items.map((p) => (
+                      <div
                         key={p.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleSelectProgram(p.id)}
-                        className={`w-full text-left rounded-xl p-3.5 border transition-all cursor-pointer ${
-                          isSelected
-                            ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
-                            : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30"
-                        }`}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectProgram(p.id);
+                          }
+                        }}
+                        className="text-left rounded-xl p-4 border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/35 hover:shadow-xs transition-all cursor-pointer group"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                              isSelected
-                                ? "bg-blue-600 text-white"
-                                : "bg-slate-100 text-slate-700"
-                            }`}
-                          >
+                          <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 group-hover:bg-blue-600 group-hover:text-white transition-colors">
                             {p.code}
                           </span>
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                              p.isActive
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-slate-100 text-slate-600 border border-slate-200"
-                            }`}
-                          >
-                            {p.isActive ? "Active" : "Inactive"}
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                p.isActive
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
+                              {p.isActive ? "Active" : "Inactive"}
+                            </span>
+                            <button
+                              type="button"
+                              title={`Edit ${p.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditProgramModal(p);
+                              }}
+                              className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-100/70 transition-colors"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title={p.isActive ? `Deactivate ${p.name}` : `Activate ${p.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleProgramStatus(p);
+                              }}
+                              className={`p-1 rounded-md transition-colors ${
+                                p.isActive
+                                  ? "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                  : "text-emerald-600 hover:bg-emerald-50"
+                              }`}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <p className="text-sm font-bold text-slate-900 mt-2 leading-snug">
+                        <p className="text-sm font-bold text-slate-900 mt-2.5 leading-snug">
                           {p.name}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-1">
                           {formatDegreeType(p.degreeType)} &middot; {p.durationYears}{" "}
                           {p.durationYears === 1 ? "Year" : "Years"}
                         </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <ListPagination
-                compact={true}
-                currentPage={pagedPrograms.currentPage}
-                totalPages={pagedPrograms.totalPages}
-                totalItems={pagedPrograms.totalItems}
-                startIndex={pagedPrograms.startIndex}
-                endIndex={pagedPrograms.endIndex}
-                onPageChange={setProgramPage}
-              />
-
-              <Button
-                type="button"
-                onClick={openCreateProgramModal}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10 rounded-xl shadow-xs gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                Add Program
-              </Button>
-            </aside>
-
-            {/* RIGHT WORKSPACE: Only shows menus ONCE a Degree Program is selected */}
-            <div className="flex-1 min-w-0 w-full space-y-5">
-              {loading ? (
-                <div className="space-y-4">
-                  {[1, 2, 3].map((idx) => (
-                    <div
-                      key={idx}
-                      className="h-36 bg-white rounded-2xl border border-slate-200/80 animate-pulse"
-                    />
-                  ))}
-                </div>
-              ) : !selectedProgram ? (
-                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-12 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center mx-auto">
-                    <GraduationCap className="w-6 h-6" />
-                  </div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Select a Degree Program
-                  </h2>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Choose a degree program from the left panel to display its Academic Years &amp; Semesters, Course Assignments, Enrolled Students, and Faculty Records.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {/* STEP 1: Selected Degree Program Summary Header */}
-                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                            {selectedProgram.code}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                              selectedProgram.isActive
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-slate-100 text-slate-600 border border-slate-200"
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                selectedProgram.isActive ? "bg-emerald-500" : "bg-slate-400"
-                              }`}
-                            />
-                            {selectedProgram.isActive ? "Active" : "Inactive"}
-                          </span>
-                          <span className="text-xs font-medium text-slate-500">
-                            1. Degree Program
-                          </span>
-                        </div>
-
-                        <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-2">
-                          {selectedProgram.name}
-                        </h1>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {selectedProgramDepartments.length > 0
-                            ? `${selectedProgramDepartments.length} ${
-                                selectedProgramDepartments.length === 1 ? "Department" : "Departments"
-                              }: ${selectedProgramDepartments.map((d) => d.code).join(", ")}`
-                            : "No departments created inside this program yet"}{" "}
-                          &middot; {formatDegreeType(selectedProgram.degreeType)} &middot;{" "}
-                          {selectedProgram.durationYears}{" "}
-                          {selectedProgram.durationYears === 1 ? "Year" : "Years"} Duration
-                        </p>
                       </div>
+                    ))}
+                  </div>
+                )}
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => openEditProgramModal(selectedProgram)}
-                          className="bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 font-semibold text-xs h-9 gap-1.5"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                          Edit Program
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => handleToggleProgramStatus(selectedProgram)}
-                          disabled={submitting}
-                          className={`bg-white font-semibold text-xs h-9 gap-1.5 ${
+                <ListPagination
+                  currentPage={pagedPrograms.currentPage}
+                  totalPages={pagedPrograms.totalPages}
+                  totalItems={pagedPrograms.totalItems}
+                  startIndex={pagedPrograms.startIndex}
+                  endIndex={pagedPrograms.endIndex}
+                  onPageChange={setProgramPage}
+                />
+              </section>
+            ) : !selectedSemester ? (
+              <div className="space-y-5 animate-in fade-in duration-200">
+                {/* LEVEL 1: Selected Degree Program Header + Academic Years & Semesters */}
+                <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                          {selectedProgram.code}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                             selectedProgram.isActive
-                              ? "border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300"
-                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : "bg-slate-100 text-slate-600 border border-slate-200"
                           }`}
                         >
-                          <Power className="w-3.5 h-3.5" />
-                          {selectedProgram.isActive ? "Deactivate" : "Activate"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => setSelectedProgramId(null)}
-                          title="Clear selected degree program"
-                          className="text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs h-9 gap-1"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                          Clear
-                        </Button>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              selectedProgram.isActive ? "bg-emerald-500" : "bg-slate-400"
+                            }`}
+                          />
+                          {selectedProgram.isActive ? "Active" : "Inactive"}
+                        </span>
                       </div>
-                    </div>
-                  </section>
 
-                  {/* STEP 2: Select Academic Year & Semester (5 per page + Full Screen) */}
-                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                      <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-2">
+                        {selectedProgram.name}
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {selectedProgramDepartments.length > 0
+                          ? `${selectedProgramDepartments.length} ${
+                              selectedProgramDepartments.length === 1 ? "Department" : "Departments"
+                            }: ${selectedProgramDepartments.map((d) => d.code).join(", ")}`
+                          : "No departments created inside this program yet"}{" "}
+                        &middot; {formatDegreeType(selectedProgram.degreeType)} &middot;{" "}
+                        {selectedProgram.durationYears}{" "}
+                        {selectedProgram.durationYears === 1 ? "Year" : "Years"} Duration
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => openEditProgramModal(selectedProgram)}
+                        className="bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 font-semibold text-xs h-9 gap-1.5"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        Edit Program
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleToggleProgramStatus(selectedProgram)}
+                        disabled={submitting}
+                        className={`bg-white font-semibold text-xs h-9 gap-1.5 ${
+                          selectedProgram.isActive
+                            ? "border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300"
+                            : "border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300"
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        {selectedProgram.isActive ? "Deactivate" : "Activate"}
+                      </Button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Academic Year & Semester Picker */}
+                <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
@@ -1819,9 +1947,9 @@ export default function AdminAcademicHubPage() {
                       </>
                     )}
                   </section>
-
-                  {/* STEP 3: Select Department inside selected Program (5 per page) */}
-                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+              </div>
+            ) : !selectedDepartment ? (
+              <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 animate-in fade-in duration-200">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
@@ -1917,9 +2045,8 @@ export default function AdminAcademicHubPage() {
                       </>
                     )}
                   </section>
-
-                  {/* STEP 4: Select Course Assignment (5 per page + Full Screen) */}
-                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+            ) : !selectedOffering ? (
+              <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 animate-in fade-in duration-200">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
@@ -1987,19 +2114,17 @@ export default function AdminAcademicHubPage() {
                             const isSelected = o.id === selectedOfferingId;
                             const enrolledCount = o.enrolledStudentsCount || 0;
                             return (
-                              <div
-                                key={o.id}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() =>
-                                  setSelectedOfferingId((prev) => (prev === o.id ? null : o.id))
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    setSelectedOfferingId((prev) => (prev === o.id ? null : o.id));
-                                  }
-                                }}
+                                <div
+                                  key={o.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => handleSelectOffering(o.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      handleSelectOffering(o.id);
+                                    }
+                                  }}
                                 className={`rounded-xl p-4 border transition-all cursor-pointer ${
                                   isSelected
                                     ? "border-blue-500 bg-blue-50/75 ring-1 ring-blue-500/20 shadow-2xs"
@@ -2098,9 +2223,8 @@ export default function AdminAcademicHubPage() {
                       </>
                     )}
                   </section>
-
-                  {/* STEP 5: Scoped Students, Faculty & Bulk CSV Import (5 per page + Full Screen) */}
-                  <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-5">
+            ) : (
+              <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-5 animate-in fade-in duration-200">
                     <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -2128,18 +2252,19 @@ export default function AdminAcademicHubPage() {
                           variant="outline"
                           size="sm"
                           onClick={() => setSelectedOfferingId(null)}
-                          className="bg-white border-blue-200 text-blue-700 hover:bg-blue-50 text-xs h-8 shrink-0"
+                          className="bg-white border-blue-200 text-blue-700 hover:bg-blue-50 text-xs h-8 shrink-0 gap-1"
                         >
-                          Show All in {selectedProgram.code}
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          Change Course
                         </Button>
                       )}
                     </div>
 
-                    {/* Pill Sub-Tabs */}
+                    {/* Pill Sub-Tabs (Switch Menu: Student List / Instructors / Bulk CSV) */}
                     <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl">
                       {[
-                        { id: "students", label: "Student Records", icon: Users },
-                        { id: "instructors", label: "Faculty Records", icon: GraduationCap },
+                        { id: "students", label: "Student List", icon: Users },
+                        { id: "instructors", label: "Instructors", icon: GraduationCap },
                         { id: "bulk-import", label: "Bulk CSV Import", icon: FileSpreadsheet },
                       ].map((tab) => {
                         const Icon = tab.icon;
@@ -2862,9 +2987,7 @@ export default function AdminAcademicHubPage() {
                       </div>
                     )}
                   </section>
-                </>
-              )}
-            </div>
+            )}
           </div>
         )}
 

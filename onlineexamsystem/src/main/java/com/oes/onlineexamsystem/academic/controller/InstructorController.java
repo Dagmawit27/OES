@@ -45,4 +45,13 @@ public class InstructorController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Instructor profile created successfully", created));
     }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<InstructorDto>> updateInstructor(
+            @PathVariable Long id,
+            @Valid @RequestBody InstructorDto dto) {
+        InstructorDto updated = instructorService.updateInstructor(id, dto);
+        return ResponseEntity.ok(ApiResponse.success("Instructor profile updated successfully", updated));
+    }
 }

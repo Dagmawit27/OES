@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { academicApi } from "@/lib/api/academic";
 import { CourseOffering, Enrollment } from "@/types/academic";
-import { BookOpen, Users, Calendar, UserCheck, X } from "lucide-react";
+import { BookOpen, Users, Calendar, UserCheck, X, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 export default function InstructorCoursesPage() {
@@ -18,6 +19,8 @@ export default function InstructorCoursesPage() {
   const [selectedOffering, setSelectedOffering] = useState<CourseOffering | null>(null);
   const [roster, setRoster] = useState<Enrollment[]>([]);
   const [loadingRoster, setLoadingRoster] = useState(false);
+  const [rosterSearch, setRosterSearch] = useState("");
+  const [rosterStatusFilter, setRosterStatusFilter] = useState<"ALL" | "ACTIVE" | "DROPPED">("ACTIVE");
 
   useEffect(() => {
     const fetchAssigned = async () => {
@@ -39,6 +42,8 @@ export default function InstructorCoursesPage() {
 
   const handleOpenRoster = async (offering: CourseOffering) => {
     setSelectedOffering(offering);
+    setRosterSearch("");
+    setRosterStatusFilter("ACTIVE");
     setLoadingRoster(true);
     try {
       const res = await academicApi.getOfferingEnrolledStudents(offering.id);
@@ -156,38 +161,79 @@ export default function InstructorCoursesPage() {
                   <div className="py-12 text-center text-sm text-slate-400">Loading student roster...</div>
                 ) : roster.length === 0 ? (
                   <div className="py-12 text-center text-sm text-slate-400">
-                    No students are currently enrolled in this course section.
+                    No students are currently enrolled in this course assignment.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-lg border border-slate-200">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600 uppercase tracking-wider text-[11px] font-semibold border-b border-slate-200">
-                        <tr>
-                          <th className="p-3">Reg Number</th>
-                          <th className="p-3">Student Name</th>
-                          <th className="p-3">Email</th>
-                          <th className="p-3">Enrolled Date</th>
-                          <th className="p-3">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
-                        {roster.map((enr) => (
-                          <tr key={enr.id} className="hover:bg-sky-50/40 transition-colors">
-                            <td className="p-3 font-mono text-sky-700 font-semibold">
-                              {enr.studentRegistrationNumber}
-                            </td>
-                            <td className="p-3 text-slate-900 font-medium">{enr.studentName}</td>
-                            <td className="p-3 text-slate-500">{enr.studentEmail}</td>
-                            <td className="p-3 text-slate-500">{enr.enrolledDate}</td>
-                            <td className="p-3">
-                              <Badge variant={enr.status === "ACTIVE" ? "default" : "secondary"}>
-                                {enr.status}
-                              </Badge>
-                            </td>
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          value={rosterSearch}
+                          onChange={(e) => setRosterSearch(e.target.value)}
+                          placeholder="Search student ID, name, or email..."
+                          className="pl-8 h-8 text-xs bg-white border-slate-200"
+                        />
+                      </div>
+                      <select
+                        value={rosterStatusFilter}
+                        onChange={(e) => setRosterStatusFilter(e.target.value as "ALL" | "ACTIVE" | "DROPPED")}
+                        aria-label="Filter roster by enrollment status"
+                        className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                      >
+                        <option value="ACTIVE">Active Enrolled</option>
+                        <option value="ALL">All Statuses</option>
+                        <option value="DROPPED">Dropped</option>
+                      </select>
+                    </div>
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 max-h-[360px] overflow-y-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-slate-600 uppercase tracking-wider text-[11px] font-semibold border-b border-slate-200 sticky top-0">
+                          <tr>
+                            <th className="p-3">Student ID</th>
+                            <th className="p-3">Student Name</th>
+                            <th className="p-3">Cohort</th>
+                            <th className="p-3">Enrolled Date</th>
+                            <th className="p-3">Status</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 bg-white">
+                          {roster
+                            .filter((enr) => {
+                              const q = rosterSearch.trim().toLowerCase();
+                              const matchesQuery =
+                                !q ||
+                                (enr.studentRegistrationNumber || "").toLowerCase().includes(q) ||
+                                (enr.studentName || "").toLowerCase().includes(q) ||
+                                (enr.studentEmail || "").toLowerCase().includes(q);
+                              const matchesStatus =
+                                rosterStatusFilter === "ALL" || enr.status === rosterStatusFilter;
+                              return matchesQuery && matchesStatus;
+                            })
+                            .map((enr) => (
+                              <tr key={enr.id} className="hover:bg-sky-50/40 transition-colors">
+                                <td className="p-3 font-mono text-sky-700 font-semibold">
+                                  {enr.studentRegistrationNumber}
+                                </td>
+                                <td className="p-3">
+                                  <div className="text-slate-900 font-medium">{enr.studentName}</div>
+                                  <div className="text-[11px] text-slate-500">{enr.studentEmail}</div>
+                                </td>
+                                <td className="p-3 text-slate-600">
+                                  {enr.studentProgramCode || "—"} · Year {enr.studentYearOfStudy || 1}
+                                  {enr.studentSection ? ` · Sec ${enr.studentSection}` : ""}
+                                </td>
+                                <td className="p-3 text-slate-500">{enr.enrolledDate}</td>
+                                <td className="p-3">
+                                  <Badge variant={enr.status === "ACTIVE" ? "default" : "secondary"}>
+                                    {enr.status}
+                                  </Badge>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
                 <div className="flex justify-end pt-2">

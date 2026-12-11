@@ -363,4 +363,9 @@ export const academicApi = {
     const response = await apiClient.post<ApiResponse<Instructor>>("/instructors", data);
     return response.data;
   },
+
+  async updateInstructor(id: number, data: Partial<Instructor>): Promise<ApiResponse<Instructor>> {
+    const response = await apiClient.put<ApiResponse<Instructor>>(`/instructors/${id}`, data);
+    return response.data;
+  },
 };

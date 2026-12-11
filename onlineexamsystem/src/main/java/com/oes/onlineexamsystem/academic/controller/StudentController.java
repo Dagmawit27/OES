@@ -27,7 +27,7 @@ public class StudentController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER', 'INSTRUCTOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<List<StudentDto>>> getAllStudents(
             @RequestParam(required = false) Long programId,
             @RequestParam(required = false) Long departmentId,
@@ -51,7 +51,7 @@ public class StudentController {
     }
 
     @GetMapping("/by-user/{userId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER', 'INSTRUCTOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<StudentDto>> getStudentByUserId(@PathVariable Long userId) {
         StudentDto student = studentService.getStudentByUserId(userId);
         return ResponseEntity.ok(ApiResponse.success("Student retrieved successfully", student));

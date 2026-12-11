@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -788,6 +789,26 @@ export default function UsersManagementPage() {
                     </select>
                   </div>
                 </div>
+
+                {!editingUser && selectedRole === "ROLE_STUDENT" && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                    Creating a user here provisions login access. To register Student ID, Program, Department, Academic Year, Year Level, and Section in one step, use{" "}
+                    <Link href="/admin/students" className="font-semibold underline text-blue-700 hover:text-blue-900">
+                      Student Management (/admin/students)
+                    </Link>
+                    .
+                  </div>
+                )}
+
+                {!editingUser && selectedRole === "ROLE_INSTRUCTOR" && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                    Creating a user here provisions login access. To assign Employee ID, Department, and Specialization together, use{" "}
+                    <Link href="/admin/instructors" className="font-semibold underline text-blue-700 hover:text-blue-900">
+                      Instructor Management (/admin/instructors)
+                    </Link>
+                    .
+                  </div>
+                )}
 
                 {editingUser && (
                   <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">

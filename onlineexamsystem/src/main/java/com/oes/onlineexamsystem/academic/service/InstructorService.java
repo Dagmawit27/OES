@@ -161,4 +161,37 @@ public class InstructorService {
 
         return InstructorDto.fromEntity(instructorRepository.save(instructor));
     }
+
+    @Transactional
+    @Caching(evict = {
+        @CacheEvict(value = "instructors", allEntries = true),
+        @CacheEvict(value = "instructorsByScope", allEntries = true),
+        @CacheEvict(value = "instructorByUserId", allEntries = true),
+        @CacheEvict(value = "courseOfferings", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByScope", allEntries = true),
+        @CacheEvict(value = "courseOfferingsBySemester", allEntries = true),
+        @CacheEvict(value = "courseOfferingsByInstructor", allEntries = true),
+        @CacheEvict(value = "courseOfferingById", allEntries = true),
+        @CacheEvict(value = "examinationById", allEntries = true)
+    })
+    public InstructorDto updateInstructor(Long id, InstructorDto dto) {
+        Instructor instructor = instructorRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Instructor", "id", id));
+
+        String normalizedEmpId = dto.getEmployeeId().trim().toUpperCase();
+        instructorRepository.findByEmployeeIdIgnoreCase(normalizedEmpId)
+                .filter(existing -> !existing.getId().equals(id))
+                .ifPresent(existing -> {
+                    throw new DuplicateResourceException("Instructor", "employeeId", dto.getEmployeeId());
+                });
+
+        Department department = departmentRepository.findById(dto.getDepartmentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Department", "id", dto.getDepartmentId()));
+
+        instructor.setDepartment(department);
+        instructor.setEmployeeId(normalizedEmpId);
+        instructor.setSpecialization(dto.getSpecialization() != null ? dto.getSpecialization().trim() : null);
+
+        return InstructorDto.fromEntity(instructorRepository.save(instructor));
+    }
 }

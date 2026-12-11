@@ -25,22 +25,32 @@ public class InstructorDto {
     private Long departmentId;
 
     private String departmentName;
+    private Long programId;
+    private String programName;
+    private String programCode;
 
     @NotBlank(message = "Employee ID is required")
     private String employeeId;
 
     private String specialization;
+    private Boolean isActive;
 
     public static InstructorDto fromEntity(Instructor instructor) {
+        var dept = instructor.getDepartment();
+        var prog = dept != null ? dept.getProgram() : null;
         return InstructorDto.builder()
                 .id(instructor.getId())
                 .userId(instructor.getUser().getId())
                 .userEmail(instructor.getUser().getEmail())
                 .userFullName(instructor.getUser().getFullName())
-                .departmentId(instructor.getDepartment().getId())
-                .departmentName(instructor.getDepartment().getName())
+                .departmentId(dept != null ? dept.getId() : null)
+                .departmentName(dept != null ? dept.getName() : null)
+                .programId(prog != null ? prog.getId() : null)
+                .programName(prog != null ? prog.getName() : null)
+                .programCode(prog != null ? prog.getCode() : null)
                 .employeeId(instructor.getEmployeeId())
                 .specialization(instructor.getSpecialization())
+                .isActive(instructor.getUser().getIsActive())
                 .build();
     }
 }

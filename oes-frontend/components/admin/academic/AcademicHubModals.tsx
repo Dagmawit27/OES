@@ -1023,8 +1023,8 @@ export function EnrollStudentModal({
         {isRegisteringNewCohortStudent && cohortForm && setCohortForm && (
           <div className="space-y-3 rounded-xl border border-blue-200/80 bg-blue-50/50 p-3.5">
             <p className="text-[11px] font-semibold text-blue-800">
-              Cohort Auto-Enrollment: students registered here automatically receive all active
-              courses in the selected Department, Academic Year, and Student Year Level.
+              Central Student Placement: assign this student&apos;s Department, Academic Year, Year Level, and
+              Section before enrolling into Course Assignments.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

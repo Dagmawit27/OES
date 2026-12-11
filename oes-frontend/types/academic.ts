@@ -106,8 +106,12 @@ export interface Instructor {
   userFullName: string;
   departmentId: number;
   departmentName?: string;
+  programId?: number | null;
+  programName?: string | null;
+  programCode?: string | null;
   employeeId: string;
   specialization?: string;
+  isActive?: boolean;
 }
 
 export interface Enrollment {

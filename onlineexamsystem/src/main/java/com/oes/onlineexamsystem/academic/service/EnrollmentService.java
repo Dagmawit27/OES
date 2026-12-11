@@ -129,13 +129,12 @@ public class EnrollmentService {
                             || s.getDepartment() == null
                             || s.getDepartment().getId().equals(offeringDept.getId());
                     boolean matchesYear = offeringYear == null
-                            || s.getAcademicYear() == null
-                            || s.getAcademicYear().getId().equals(offeringYear.getId());
+                            || (s.getAcademicYear() != null && s.getAcademicYear().getId().equals(offeringYear.getId()));
                     boolean matchesLevel = offeringYearLevel == null
                             || Objects.equals(s.getYearOfStudy(), offeringYearLevel);
                     boolean matchesSec = !StringUtils.hasText(offeringSection)
-                            || !StringUtils.hasText(s.getSection())
-                            || offeringSection.trim().equalsIgnoreCase(s.getSection().trim());
+                            || (StringUtils.hasText(s.getSection())
+                                && offeringSection.trim().equalsIgnoreCase(s.getSection().trim()));
 
                     EnrollmentStatus prev = existingStatuses.get(s.getId());
                     boolean alreadyEnrolled = prev == EnrollmentStatus.ACTIVE;

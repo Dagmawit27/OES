@@ -4,12 +4,12 @@ import React from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useSidebar } from "./SidebarContext";
 import { Button } from "@/components/ui/button";
-import { LogOut, ChevronLeft, ChevronRight, Menu } from "lucide-react";
+import { LogOut, ChevronLeft, ChevronRight } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 export function Topbar() {
   const { user, logout } = useAuth();
-  const { isCollapsed, toggleCollapse, toggleMobileOpen } = useSidebar();
+  const { isCollapsed, toggleCollapse } = useSidebar();
 
   if (!user) return null;
 
@@ -18,63 +18,55 @@ export function Topbar() {
     if (roles.includes("ROLE_EXAM_OFFICER")) return "Exam Officer";
     if (roles.includes("ROLE_INSTRUCTOR")) return "Instructor";
     if (roles.includes("ROLE_STUDENT")) return "Student";
-    return "Workspace";
+    return "User";
   };
 
   return (
-    <header className="h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-16 bg-white border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+      {/* Left: Sidebar Collapse/Expand Toggle Arrow */}
       <div className="flex items-center gap-3">
-        {/* Mobile Drawer Trigger */}
-        <button
-          type="button"
-          onClick={toggleMobileOpen}
-          aria-label="Open navigation menu"
-          className="h-9 w-9 flex lg:hidden items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-        >
-          <Menu className="w-4 h-4" />
-        </button>
-
-        {/* Desktop Sidebar Collapse Toggle */}
         <button
           type="button"
           onClick={toggleCollapse}
           aria-label={isCollapsed ? "Expand sidebar menu" : "Collapse sidebar menu"}
           title={isCollapsed ? "Expand sidebar menu" : "Collapse sidebar menu"}
-          className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/50 transition-all cursor-pointer"
+          className="h-9 w-9 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-sky-600 hover:bg-sky-50 hover:border-sky-300 shadow-xs transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-400"
         >
           {isCollapsed ? (
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4 stroke-[2.5]" />
           ) : (
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
           )}
         </button>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-            {formatRoleName(user.roles)} Workspace
-          </span>
-        </div>
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider hidden sm:inline-block">
+          {formatRoleName(user.roles)} Portal
+        </span>
       </div>
 
-      <div className="flex items-center gap-2.5 sm:gap-3">
+      {/* Right Controls */}
+      <div className="flex items-center gap-3 sm:gap-4">
+        {/* Real-time Notification Bell */}
         <NotificationBell />
 
-        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-sm">
-          <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-[11px] font-semibold">
+        {/* User Pill */}
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-50/70 border border-sky-100 text-sm">
+          <div className="w-6 h-6 rounded-full bg-sky-600 text-white flex items-center justify-center text-xs font-semibold">
             {user.firstName?.charAt(0)}
           </div>
-          <span className="font-medium text-slate-800 text-xs sm:text-sm hidden sm:inline">
+          <span className="font-medium text-slate-800 text-xs sm:text-sm">
             {user.firstName} {user.lastName}
           </span>
         </div>
 
+        {/* Logout Button */}
         <Button
           variant="outline"
           size="sm"
           onClick={() => logout()}
-          className="text-xs text-slate-600 hover:text-red-600 hover:border-red-200 h-8"
+          className="text-xs text-slate-600 hover:text-rose-600 hover:border-rose-200 h-9"
         >
-          <LogOut className="w-3.5 h-3.5 sm:mr-1.5" />
+          <LogOut className="w-3.5 h-3.5 mr-1.5" />
           <span className="hidden sm:inline">Sign Out</span>
         </Button>
       </div>
