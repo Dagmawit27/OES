@@ -81,9 +81,15 @@ export function NotificationProvider({
 
     const client = stompManager.connect(token);
 
-    const onConnectCallback = () => {
+    let sub1: { unsubscribe: () => void } | null = null;
+    let sub2: { unsubscribe: () => void } | null = null;
+
+    const unsubscribeConnect = stompManager.onConnect(() => {
+      sub1?.unsubscribe();
+      sub2?.unsubscribe();
+
       // 1. User-specific notifications
-      client.subscribe("/user/queue/notifications", (message) => {
+      sub1 = client.subscribe("/user/queue/notifications", (message) => {
         try {
           const newNotif: ExamNotification = JSON.parse(message.body);
           setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)]);
@@ -99,7 +105,7 @@ export function NotificationProvider({
       });
 
       // 2. Announcements topic
-      client.subscribe("/topic/notifications/announcements", (message) => {
+      sub2 = client.subscribe("/topic/notifications/announcements", (message) => {
         try {
           const announcement: ExamNotification = JSON.parse(message.body);
           setNotifications((prev) => [announcement, ...prev]);
@@ -113,19 +119,13 @@ export function NotificationProvider({
           console.error("Error parsing announcement message:", e);
         }
       });
-    };
-
-    if (client.connected) {
-      onConnectCallback();
-    } else {
-      client.onConnect = () => {
-        setConnectionStatus("CONNECTED");
-        onConnectCallback();
-      };
-    }
+    });
 
     return () => {
       unsubscribeStatus();
+      unsubscribeConnect();
+      sub1?.unsubscribe();
+      sub2?.unsubscribe();
     };
   }, [user, isAuthenticated, refreshNotifications]);
 

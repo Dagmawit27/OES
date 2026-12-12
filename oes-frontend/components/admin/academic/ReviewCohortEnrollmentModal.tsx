@@ -37,6 +37,7 @@ export function ReviewCohortEnrollmentModal({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [includeCrossDept, setIncludeCrossDept] = useState(false);
+  const [includeAllSections, setIncludeAllSections] = useState(false);
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"recommended" | "all">("all");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -48,7 +49,11 @@ export function ReviewCohortEnrollmentModal({
     try {
       setLoading(true);
       setResult(null);
-      const res = await academicApi.getEligibleStudents(offering.id, includeCrossDept);
+      const res = await academicApi.getEligibleStudents(
+        offering.id,
+        includeCrossDept,
+        includeAllSections
+      );
       const rows = res.data || [];
       setEligible(rows);
 
@@ -68,12 +73,19 @@ export function ReviewCohortEnrollmentModal({
     } finally {
       setLoading(false);
     }
-  }, [offering, includeCrossDept]);
+  }, [offering, includeCrossDept, includeAllSections]);
 
   useEffect(() => {
     if (open && offering) {
       setSearch("");
       setReason("");
+      setIncludeAllSections(false);
+      setIncludeCrossDept(false);
+    }
+  }, [open, offering?.id]);
+
+  useEffect(() => {
+    if (open && offering) {
       loadEligible();
     }
   }, [open, offering, loadEligible]);
@@ -286,6 +298,16 @@ export function ReviewCohortEnrollmentModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 bg-blue-50/70 border border-blue-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeAllSections}
+                  onChange={(e) => setIncludeAllSections(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>All Sections</span>
+              </label>
+
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -293,7 +315,7 @@ export function ReviewCohortEnrollmentModal({
                   onChange={(e) => setIncludeCrossDept(e.target.checked)}
                   className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
-                <span>Include Cross-Department Electives</span>
+                <span>Cross-Dept / Other Years</span>
               </label>
 
               <Button

@@ -17,6 +17,9 @@ import {
   ChevronDown,
   Plus,
   X,
+  Pencil,
+  PowerOff,
+  GraduationCap,
 } from "lucide-react";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
@@ -28,8 +31,10 @@ export default function CoursesPage() {
   const [search, setSearch] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState<string>("");
   const [creditsFilter, setCreditsFilter] = useState<string>("");
+  const [yearLevelFilter, setYearLevelFilter] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "board" | "list">("table");
 
   // Selection
@@ -44,6 +49,7 @@ export default function CoursesPage() {
   const [code, setCode] = useState("");
   const [departmentId, setDepartmentId] = useState<number>(0);
   const [credits, setCredits] = useState<number>(3);
+  const [yearLevel, setYearLevel] = useState<number>(1);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -71,7 +77,33 @@ export default function CoursesPage() {
     fetchData();
   }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingCourse(null);
+    setName("");
+    setCode("");
+    setCredits(3);
+    setYearLevel(1);
+    setDescription("");
+    if (departments.length > 0 && !departmentId) {
+      setDepartmentId(departments[0].id);
+    }
+    setError(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (course: Course) => {
+    setEditingCourse(course);
+    setName(course.name);
+    setCode(course.code);
+    setDepartmentId(course.departmentId);
+    setCredits(course.credits || 3);
+    setYearLevel(course.yearLevel || 1);
+    setDescription(course.description || "");
+    setError(null);
+    setShowModal(true);
+  };
+
+  const handleSaveCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!departmentId) {
       setError("Please select a department for this course.");
@@ -81,26 +113,63 @@ export default function CoursesPage() {
     setSuccess(null);
 
     try {
-      const res = await academicApi.createCourse({
-        name,
-        code,
-        departmentId,
-        credits,
-        description,
-        isActive: true,
-      });
+      if (editingCourse) {
+        const res = await academicApi.updateCourse(editingCourse.id, {
+          name,
+          code,
+          departmentId,
+          credits,
+          yearLevel,
+          description,
+          isActive: editingCourse.isActive,
+        });
+        if (res.success) {
+          setSuccess("Course updated successfully!");
+          setEditingCourse(null);
+          setSelectedIds([]);
+          setShowModal(false);
+          fetchData();
+        }
+      } else {
+        const res = await academicApi.createCourse({
+          name,
+          code,
+          departmentId,
+          credits,
+          yearLevel,
+          description,
+          isActive: true,
+        });
 
-      if (res.success) {
-        setSuccess("Course created successfully!");
-        setName("");
-        setCode("");
-        setDescription("");
-        setShowModal(false);
-        fetchData();
+        if (res.success) {
+          setSuccess("Course created successfully!");
+          setName("");
+          setCode("");
+          setDescription("");
+          setYearLevel(1);
+          setShowModal(false);
+          fetchData();
+        }
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string } } };
-      setError(axiosErr.response?.data?.message || "Failed to create course");
+      setError(axiosErr.response?.data?.message || "Failed to save course");
+    }
+  };
+
+  const handleDeactivateSelected = async () => {
+    const activeSelected = courses.filter((c) => selectedIds.includes(c.id) && c.isActive);
+    if (activeSelected.length === 0) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await Promise.all(activeSelected.map((c) => academicApi.deleteCourse(c.id)));
+      setSuccess(`Deactivated ${activeSelected.length} course(s).`);
+      setSelectedIds([]);
+      fetchData();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { message?: string } } };
+      setError(axiosErr.response?.data?.message || "Failed to deactivate course(s)");
     }
   };
 
@@ -121,9 +190,12 @@ export default function CoursesPage() {
       const matchesCredits =
         creditsFilter === "" || String(c.credits) === creditsFilter;
 
-      return matchesSearch && matchesDept && matchesCredits;
+      const matchesYear =
+        yearLevelFilter === "" || String(c.yearLevel || 1) === yearLevelFilter;
+
+      return matchesSearch && matchesDept && matchesCredits && matchesYear;
     });
-  }, [courses, search, departmentFilter, creditsFilter]);
+  }, [courses, search, departmentFilter, creditsFilter, yearLevelFilter]);
 
   // Paginated slice
   const paginatedCourses = useMemo(() => {
@@ -155,6 +227,7 @@ export default function CoursesPage() {
         Code: c.code,
         Name: c.name,
         Department: c.departmentName,
+        YearLevel: `Year ${c.yearLevel || 1}`,
         Credits: c.credits,
         Status: c.isActive ? "Active" : "Inactive",
       })),
@@ -163,11 +236,55 @@ export default function CoursesPage() {
         { key: "Code", label: "Course Code" },
         { key: "Name", label: "Course Title" },
         { key: "Department", label: "Department" },
+        { key: "YearLevel", label: "Year Level" },
         { key: "Credits", label: "Credits" },
         { key: "Status", label: "Status" },
       ]
     );
   };
+
+  const selectedCourses = courses.filter((c) => selectedIds.includes(c.id));
+  const cornerSelectionActions =
+    selectedCourses.length > 0 ? (
+      <div className="inline-flex items-center gap-1.5 bg-blue-50/80 border border-blue-200 rounded-lg px-2 py-1">
+        <span className="text-[11px] font-semibold text-blue-800 px-1">
+          {selectedCourses.length} selected
+        </span>
+        {selectedCourses.length === 1 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => openEditModal(selectedCourses[0])}
+            title="Edit selected course"
+            aria-label="Edit selected course"
+            className="h-7 w-7 p-0 bg-white border-blue-200 text-blue-700 hover:bg-blue-100"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={selectedCourses.every((c) => !c.isActive)}
+          onClick={handleDeactivateSelected}
+          title="Deactivate selected course(s)"
+          aria-label="Deactivate selected course(s)"
+          className="h-7 px-2 bg-white border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-45 gap-1"
+        >
+          <PowerOff className="w-3.5 h-3.5" />
+        </Button>
+        <button
+          type="button"
+          onClick={() => setSelectedIds([])}
+          aria-label="Clear selection"
+          className="p-0.5 text-blue-600 hover:text-blue-900"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    ) : null;
 
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
@@ -175,7 +292,7 @@ export default function CoursesPage() {
         {/* Header Toolbar */}
         <AdminPageToolbar
           title="Courses"
-          subtitle="Manage course curriculum, department assignments, and credit allocations."
+          subtitle="Manage course curriculum, year level, department assignments, and credit allocations."
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
@@ -185,8 +302,9 @@ export default function CoursesPage() {
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           primaryActionLabel="Add Course"
-          onPrimaryAction={() => setShowModal(true)}
+          onPrimaryAction={openCreateModal}
           onExport={handleExport}
+          extraActions={cornerSelectionActions}
           filterChips={
             <>
               {/* Department Filter Pill */}
@@ -238,20 +356,46 @@ export default function CoursesPage() {
                 </div>
               </div>
 
+              {/* Year Level Filter Pill */}
+              <div className="relative inline-flex items-center">
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
+                  <GraduationCap className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Year:</span>
+                  <select
+                    value={yearLevelFilter}
+                    onChange={(e) => {
+                      setYearLevelFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Filter courses by year level"
+                    className="bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer pr-1"
+                  >
+                    <option value="">All Years</option>
+                    {[1, 2, 3, 4, 5].map((yr) => (
+                      <option key={yr} value={String(yr)}>
+                        Year {yr}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
+                </div>
+              </div>
+
               {/* Reset filter */}
               <button
                 type="button"
                 onClick={() => {
-                  if (departmentFilter || creditsFilter || search) {
+                  if (departmentFilter || creditsFilter || yearLevelFilter || search) {
                     setDepartmentFilter("");
                     setCreditsFilter("");
+                    setYearLevelFilter("");
                     setSearch("");
                     setCurrentPage(1);
                   }
                 }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1"
               >
-                {departmentFilter || creditsFilter || search ? (
+                {departmentFilter || creditsFilter || yearLevelFilter || search ? (
                   <span className="flex items-center gap-1 text-red-600 font-semibold">
                     <X className="w-3 h-3" /> Reset Filters
                   </span>
@@ -306,6 +450,7 @@ export default function CoursesPage() {
                       <th className="py-3 px-4">Code</th>
                       <th className="py-3 px-4">Course Name</th>
                       <th className="py-3 px-4">Department</th>
+                      <th className="py-3 px-4">Year</th>
                       <th className="py-3 px-4">Credits</th>
                       <th className="py-3 px-4">Status</th>
                     </tr>
@@ -344,6 +489,11 @@ export default function CoursesPage() {
                                 {course.programCode}
                               </span>
                             ) : null}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                              Year {course.yearLevel || 1}
+                            </span>
                           </td>
                           <td className="py-3 px-4">
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200">
@@ -454,7 +604,7 @@ export default function CoursesPage() {
             <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-blue-600" />
-                Create New Course
+                {editingCourse ? "Edit Course" : "Create New Course"}
               </h3>
 
               {error && (
@@ -464,8 +614,8 @@ export default function CoursesPage() {
                 </Alert>
               )}
 
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
+              <form onSubmit={handleSaveCourse} className="space-y-4">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
                       Course Code
@@ -474,8 +624,26 @@ export default function CoursesPage() {
                       placeholder="e.g. CS301"
                       value={code}
                       onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      disabled={Boolean(editingCourse)}
                       required
                     />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Year Level
+                    </label>
+                    <select
+                      className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+                      value={yearLevel}
+                      onChange={(e) => setYearLevel(Number(e.target.value))}
+                      required
+                    >
+                      {[1, 2, 3, 4, 5].map((yr) => (
+                        <option key={yr} value={yr}>
+                          Year {yr}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
@@ -558,7 +726,7 @@ export default function CoursesPage() {
                     disabled={departments.length === 0 || !departmentId}
                     className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                   >
-                    Create Course
+                    {editingCourse ? "Save Changes" : "Create Course"}
                   </Button>
                 </div>
               </form>

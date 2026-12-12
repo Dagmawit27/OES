@@ -9,6 +9,7 @@ export type WebSocketConnectionStatus =
 class StompWebSocketManager {
   private client: Client | null = null;
   private statusListeners: ((status: WebSocketConnectionStatus) => void)[] = [];
+  private connectListeners: (() => void)[] = [];
   private currentStatus: WebSocketConnectionStatus = "DISCONNECTED";
 
   public getStatus(): WebSocketConnectionStatus {
@@ -20,6 +21,16 @@ class StompWebSocketManager {
     listener(this.currentStatus);
     return () => {
       this.statusListeners = this.statusListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public onConnect(listener: () => void) {
+    this.connectListeners.push(listener);
+    if (this.client?.connected) {
+      listener();
+    }
+    return () => {
+      this.connectListeners = this.connectListeners.filter((l) => l !== listener);
     };
   }
 
@@ -62,6 +73,7 @@ class StompWebSocketManager {
       },
       onConnect: () => {
         this.updateStatus("CONNECTED");
+        this.connectListeners.forEach((listener) => listener());
       },
       onDisconnect: () => {
         this.updateStatus("DISCONNECTED");

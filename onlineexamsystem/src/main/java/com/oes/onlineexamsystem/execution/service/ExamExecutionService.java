@@ -666,5 +666,14 @@ public class ExamExecutionService {
                 .occurredAt(Instant.now())
                 .build();
         eventRepository.save(event);
+
+        if (attempt.getSchedule() != null) {
+            monitoringService.broadcastMonitoringEvent(
+                    attempt.getSchedule().getId(),
+                    type,
+                    attempt,
+                    payload
+            );
+        }
     }
 }

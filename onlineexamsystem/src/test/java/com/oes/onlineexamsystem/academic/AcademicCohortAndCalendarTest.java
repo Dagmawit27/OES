@@ -194,9 +194,24 @@ class AcademicCohortAndCalendarTest {
 
         when(courseOfferingRepository.findById(11L)).thenReturn(Optional.of(offering));
         when(enrollmentRepository.findByCourseOfferingId(11L)).thenReturn(List.of());
+        when(studentRepository.findScopedStudents(1L, null, null, null, null, true))
+                .thenReturn(List.of(cs001, cs003));
         when(studentRepository.findScopedStudents(null, null, null, null, null, true))
                 .thenReturn(List.of(cs001, cs003, it001));
 
+        // Default cohort review: Year 2 + Section A only
+        List<EligibleStudentDto> defaultCohort = service.getEligibleStudentsForOffering(11L, false, false);
+        assertEquals(1, defaultCohort.size());
+        assertEquals(101L, defaultCohort.get(0).getStudentId());
+        assertTrue(defaultCohort.get(0).isRecommendedSelected());
+
+        // With All Sections toggle: both CS Year 2 Sec A & Sec B appear
+        List<EligibleStudentDto> allSectionsCohort = service.getEligibleStudentsForOffering(11L, false, true);
+        assertEquals(2, allSectionsCohort.size());
+        assertTrue(allSectionsCohort.stream().filter(e -> e.getStudentId().equals(101L)).findFirst().orElseThrow().isRecommendedSelected());
+        assertFalse(allSectionsCohort.stream().filter(e -> e.getStudentId().equals(102L)).findFirst().orElseThrow().isRecommendedSelected());
+
+        // With Cross-Department toggle: IT001 also appears for manual exception review
         List<EligibleStudentDto> eligible = service.getEligibleStudentsForOffering(11L, true);
         assertEquals(3, eligible.size());
         assertTrue(eligible.stream().filter(e -> e.getStudentId().equals(101L)).findFirst().orElseThrow().isRecommendedSelected());

@@ -115,6 +115,7 @@ export default function AdminAcademicHubPage() {
   const [selectedProgramId, setSelectedProgramId] = useState<number | null>(null);
   const [selectedSemesterId, setSelectedSemesterId] = useState<number | null>(null);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | null>(null);
+  const [selectedYearLevel, setSelectedYearLevel] = useState<number | null>(null);
   const [selectedOfferingId, setSelectedOfferingId] = useState<number | null>(null);
   const [recordsTab, setRecordsTab] = useState<RecordsTab>("students");
   const [recordSearch, setRecordSearch] = useState("");
@@ -343,6 +344,7 @@ export default function AdminAcademicHubPage() {
     if (!selectedProgramId) {
       setSelectedSemesterId(null);
       setSelectedDepartmentId(null);
+      setSelectedYearLevel(null);
       setSelectedOfferingId(null);
     }
   }, [selectedProgramId]);
@@ -374,6 +376,7 @@ export default function AdminAcademicHubPage() {
   useEffect(() => {
     if (selectedDepartmentId && !selectedProgramDepartments.some((d) => d.id === selectedDepartmentId)) {
       setSelectedDepartmentId(null);
+      setSelectedYearLevel(null);
       setSelectedOfferingId(null);
     }
   }, [selectedDepartmentId, selectedProgramDepartments]);
@@ -387,6 +390,36 @@ export default function AdminAcademicHubPage() {
     () => semesters.find((s) => s.id === selectedSemesterId) || null,
     [semesters, selectedSemesterId]
   );
+
+  const yearLevelsList = useMemo(() => {
+    const duration = selectedProgram?.durationYears && selectedProgram.durationYears > 0
+      ? selectedProgram.durationYears
+      : 4;
+    return Array.from({ length: duration }, (_, idx) => idx + 1);
+  }, [selectedProgram]);
+
+  const courseCountByYearLevel = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const o of programOfferings) {
+      if (selectedSemesterId && o.semesterId !== selectedSemesterId) continue;
+      if (selectedDepartmentId && o.departmentId !== selectedDepartmentId) continue;
+      const yr = o.studentYearLevel || 1;
+      counts.set(yr, (counts.get(yr) || 0) + 1);
+    }
+    return counts;
+  }, [programOfferings, selectedSemesterId, selectedDepartmentId]);
+
+  const studentCountByYearLevel = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const st of programStudents) {
+      if (selectedDepartmentId && st.departmentId !== selectedDepartmentId) continue;
+      if (selectedSemester?.academicYearId && st.academicYearId !== selectedSemester.academicYearId) continue;
+      if (st.isActive === false) continue;
+      const yr = st.yearOfStudy || 1;
+      counts.set(yr, (counts.get(yr) || 0) + 1);
+    }
+    return counts;
+  }, [programStudents, selectedDepartmentId, selectedSemester]);
 
   const courseCountByDepartment = useMemo(() => {
     const counts = new Map<number, number>();
@@ -403,9 +436,10 @@ export default function AdminAcademicHubPage() {
     return programOfferings.filter((o) => {
       if (selectedSemesterId && o.semesterId !== selectedSemesterId) return false;
       if (selectedDepartmentId && o.departmentId !== selectedDepartmentId) return false;
+      if (selectedYearLevel && (o.studentYearLevel || 1) !== selectedYearLevel) return false;
       return true;
     });
-  }, [programOfferings, selectedSemesterId, selectedDepartmentId]);
+  }, [programOfferings, selectedSemesterId, selectedDepartmentId, selectedYearLevel]);
 
   const selectedOffering = useMemo(
     () => termOfferings.find((o) => o.id === selectedOfferingId) || null,
@@ -616,7 +650,7 @@ export default function AdminAcademicHubPage() {
     setCoursePage(1);
     setStudentPage(1);
     setFacultyPage(1);
-  }, [selectedSemesterId, selectedDepartmentId]);
+  }, [selectedSemesterId, selectedDepartmentId, selectedYearLevel]);
 
   useEffect(() => {
     setStudentPage(1);
@@ -658,6 +692,7 @@ export default function AdminAcademicHubPage() {
     setSelectedProgramId(programId);
     setSelectedSemesterId(null);
     setSelectedDepartmentId(null);
+    setSelectedYearLevel(null);
     setSelectedOfferingId(null);
     setRecordSearch("");
     setImportResult(null);
@@ -666,12 +701,20 @@ export default function AdminAcademicHubPage() {
   const handleSelectSemester = (semesterId: number) => {
     setSelectedSemesterId(semesterId);
     setSelectedDepartmentId(null);
+    setSelectedYearLevel(null);
     setSelectedOfferingId(null);
     setRecordSearch("");
   };
 
   const handleSelectDepartment = (departmentId: number) => {
     setSelectedDepartmentId(departmentId);
+    setSelectedYearLevel(null);
+    setSelectedOfferingId(null);
+    setRecordSearch("");
+  };
+
+  const handleSelectYearLevel = (yr: number) => {
+    setSelectedYearLevel(yr);
     setSelectedOfferingId(null);
     setRecordSearch("");
   };
@@ -686,6 +729,8 @@ export default function AdminAcademicHubPage() {
     setRecordSearch("");
     if (selectedOfferingId !== null) {
       setSelectedOfferingId(null);
+    } else if (selectedYearLevel !== null) {
+      setSelectedYearLevel(null);
     } else if (selectedDepartmentId !== null) {
       setSelectedDepartmentId(null);
     } else if (selectedSemesterId !== null) {
@@ -810,7 +855,11 @@ export default function AdminAcademicHubPage() {
       : selectedProgram
         ? programCourses.filter((c) => c.programId === selectedProgram.id)
         : courses;
-    const defaultCourseId = deptCourses[0]?.id || 0;
+    const yearMatchedCourses = selectedYearLevel
+      ? deptCourses.filter((c) => (c.yearLevel || 1) === selectedYearLevel)
+      : deptCourses;
+    const defaultCourse = yearMatchedCourses[0] || deptCourses[0];
+    const defaultCourseId = defaultCourse?.id || 0;
 
     setEditingOffering(null);
     setAssignmentForm({
@@ -818,7 +867,9 @@ export default function AdminAcademicHubPage() {
       programId: selectedProgram ? String(selectedProgram.id) : "",
       academicYearId: targetYearId ? String(targetYearId) : "",
       semesterId: selectedSemesterId || semesters[0]?.id || 0,
-      studentYearLevel: "1",
+      studentYearLevel: selectedYearLevel
+        ? String(selectedYearLevel)
+        : String(defaultCourse?.yearLevel || 1),
       instructorId: 0,
       section: "A",
       maxStudents: 50,
@@ -1487,6 +1538,7 @@ export default function AdminAcademicHubPage() {
                         setSelectedProgramId(null);
                         setSelectedSemesterId(null);
                         setSelectedDepartmentId(null);
+                        setSelectedYearLevel(null);
                         setSelectedOfferingId(null);
                         setRecordSearch("");
                       }}
@@ -1502,6 +1554,7 @@ export default function AdminAcademicHubPage() {
                         onClick={() => {
                           setSelectedSemesterId(null);
                           setSelectedDepartmentId(null);
+                          setSelectedYearLevel(null);
                           setSelectedOfferingId(null);
                           setRecordSearch("");
                         }}
@@ -1523,6 +1576,7 @@ export default function AdminAcademicHubPage() {
                             type="button"
                             onClick={() => {
                               setSelectedDepartmentId(null);
+                              setSelectedYearLevel(null);
                               setSelectedOfferingId(null);
                               setRecordSearch("");
                             }}
@@ -1545,10 +1599,11 @@ export default function AdminAcademicHubPage() {
                     {selectedDepartment && (
                       <>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        {selectedOffering ? (
+                        {selectedYearLevel ? (
                           <button
                             type="button"
                             onClick={() => {
+                              setSelectedYearLevel(null);
                               setSelectedOfferingId(null);
                               setRecordSearch("");
                             }}
@@ -1559,6 +1614,28 @@ export default function AdminAcademicHubPage() {
                         ) : (
                           <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
                             {selectedDepartment.name}
+                          </span>
+                        )}
+                      </>
+                    )}
+
+                    {selectedYearLevel && (
+                      <>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        {selectedOffering ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOfferingId(null);
+                              setRecordSearch("");
+                            }}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                          >
+                            Year {selectedYearLevel}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                            Year {selectedYearLevel}
                           </span>
                         )}
                       </>
@@ -2045,20 +2122,71 @@ export default function AdminAcademicHubPage() {
                       </>
                     )}
                   </section>
+            ) : !selectedYearLevel ? (
+              <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 animate-in fade-in duration-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                          4. Select Student Year Level — {selectedDepartment.name}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Choose a study year ({selectedProgram.code} · {selectedSemester?.academicYearName || ""} · {selectedSemester?.name || ""}) to view its courses and matching students
+                        </p>
+                      </div>
+                      <Link
+                        href="/admin/students"
+                        className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 text-xs font-semibold shrink-0"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        Manage Students
+                      </Link>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      {yearLevelsList.map((yr) => {
+                        const yrCourseCount = courseCountByYearLevel.get(yr) || 0;
+                        const yrStudentCount = studentCountByYearLevel.get(yr) || 0;
+                        return (
+                          <button
+                            key={yr}
+                            type="button"
+                            onClick={() => handleSelectYearLevel(yr)}
+                            className="text-left rounded-xl p-4 border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/35 hover:shadow-xs transition-all cursor-pointer group"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                                Year {yr}
+                              </span>
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                {yrStudentCount} {yrStudentCount === 1 ? "Student" : "Students"}
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 mt-2.5">
+                              Year {yr} Cohort
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              {yrCourseCount} {yrCourseCount === 1 ? "Assigned Course" : "Assigned Courses"}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
             ) : !selectedOffering ? (
               <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 animate-in fade-in duration-200">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
-                          4. Select Course
+                          5. Select Course
                           {selectedDepartment ? ` — ${selectedDepartment.name}` : ""}
+                          {selectedYearLevel ? ` · Year ${selectedYearLevel}` : ""}
                           {selectedSemester
                             ? ` (${selectedSemester.academicYearName || ""} · ${selectedSemester.name})`
                             : ""}
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
                           {selectedDepartment
-                            ? `Courses assigned in ${selectedDepartment.name} (${selectedProgram.code}) for the selected year and semester`
+                            ? `Year ${selectedYearLevel || 1} courses in ${selectedDepartment.name} (${selectedProgram.code}) for ${selectedSemester?.name || "this term"}`
                             : `Select a department in ${selectedProgram.name} to view its courses`}
                         </p>
                       </div>
@@ -2230,7 +2358,7 @@ export default function AdminAcademicHubPage() {
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span className="font-semibold text-slate-700">
-                            5. Showing Students &amp; Faculty for:
+                            6. Showing Students &amp; Instructors for:
                           </span>
                           <span className="font-semibold text-blue-700">{scopeBreadcrumb}</span>
                         </div>

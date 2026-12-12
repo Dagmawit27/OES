@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -80,6 +80,11 @@ function LiveMonitoringContent() {
     }
   }, [scheduleId]);
 
+  const loadSnapshotRef = useRef(loadSnapshot);
+  useEffect(() => {
+    loadSnapshotRef.current = loadSnapshot;
+  }, [loadSnapshot]);
+
   useEffect(() => {
     setNowMs(Date.now());
     loadSnapshot();
@@ -87,37 +92,48 @@ function LiveMonitoringContent() {
     return () => clearInterval(timer);
   }, [loadSnapshot]);
 
-  const isReadOnly = snapshot ? isMonitoringSessionReadOnly(snapshot, nowMs) : false;
+  const hasActiveOrPausedCandidates = candidates.some((c) => isCandidateActiveStatus(c.status));
+  const isReadOnly = snapshot
+    ? isMonitoringSessionReadOnly(snapshot, nowMs) && !hasActiveOrPausedCandidates
+    : false;
+  const shouldConnectLive = Boolean(snapshot && !isReadOnly);
 
-  // STOMP WebSocket Live Subscription & Reconnect Reconciliation (disabled for passed/closed history sessions)
+  // STOMP WebSocket Live Subscription & Reconnect Reconciliation (never torn down by snapshot refreshes)
   useEffect(() => {
-    if (!scheduleId || isNaN(scheduleId) || !snapshot || isReadOnly) return;
+    if (!scheduleId || isNaN(scheduleId) || !shouldConnectLive) return;
 
+    let hasConnectedOnce = false;
     const unsubscribeStatus = stompManager.onStatusChange((status) => {
       setConnectionStatus(status);
       if (status === "CONNECTED") {
-        // Authoritative reconciliation upon connection or reconnection
-        loadSnapshot();
+        if (hasConnectedOnce) {
+          // Authoritative reconciliation upon reconnection
+          loadSnapshotRef.current();
+        }
+        hasConnectedOnce = true;
       }
     });
 
     const client = stompManager.connect();
+    let activeSub: { unsubscribe: () => void } | null = null;
 
-    const subscribeToSchedule = () => {
+    const unsubscribeConnect = stompManager.onConnect(() => {
+      activeSub?.unsubscribe();
       const topic = `/topic/monitoring/schedules/${scheduleId}`;
-      const sub = client.subscribe(topic, (msg) => {
+      activeSub = client.subscribe(topic, (msg) => {
         try {
           const wsMsg: MonitoringWebSocketMessage = JSON.parse(msg.body);
 
           // Handle incoming live event
           if (wsMsg.event) {
-            setEvents((prev) => [wsMsg.event!, ...prev.slice(0, 99)]);
+            const incomingEvent = wsMsg.event;
+            setEvents((prev) => [incomingEvent, ...prev.slice(0, 99)]);
             if (
-              wsMsg.event.eventType === "TAB_BLUR" ||
-              wsMsg.event.eventType === "DISCONNECTED"
+              incomingEvent.eventType === "TAB_BLUR" ||
+              incomingEvent.eventType === "DISCONNECTED"
             ) {
-              toast.warning(`Security Alert: ${wsMsg.event.studentName}`, {
-                description: `${wsMsg.event.eventType} — ${wsMsg.event.eventPayload || ""}`,
+              toast.warning(`Security Alert: ${incomingEvent.studentName}`, {
+                description: `${incomingEvent.eventType} — ${incomingEvent.eventPayload || ""}`,
               });
             }
           }
@@ -139,28 +155,14 @@ function LiveMonitoringContent() {
           console.error("Failed to parse monitoring websocket message:", e);
         }
       });
-
-      return () => {
-        sub.unsubscribe();
-      };
-    };
-
-    let cleanupSub: (() => void) | undefined;
-
-    if (client.connected) {
-      cleanupSub = subscribeToSchedule();
-    } else {
-      client.onConnect = () => {
-        setConnectionStatus("CONNECTED");
-        cleanupSub = subscribeToSchedule();
-      };
-    }
+    });
 
     return () => {
       unsubscribeStatus();
-      if (cleanupSub) cleanupSub();
+      unsubscribeConnect();
+      activeSub?.unsubscribe();
     };
-  }, [scheduleId, loadSnapshot, snapshot, isReadOnly]);
+  }, [scheduleId, shouldConnectLive]);
 
   // Calculate live counters
   const totalEligible = snapshot?.totalEligibleStudents || candidates.length;

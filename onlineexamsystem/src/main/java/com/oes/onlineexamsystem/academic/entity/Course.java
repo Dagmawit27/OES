@@ -38,6 +38,10 @@ public class Course {
     private Integer credits = 3;
 
     @Builder.Default
+    @Column(name = "year_level", nullable = false)
+    private Integer yearLevel = 1;
+
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 

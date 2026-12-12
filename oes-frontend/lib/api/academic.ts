@@ -124,16 +124,23 @@ export const academicApi = {
   async getCourses(options?: {
     departmentId?: number;
     programId?: number;
+    yearLevel?: number;
   }): Promise<ApiResponse<Course[]>> {
     const params: Record<string, number> = {};
     if (options?.departmentId !== undefined) params.departmentId = options.departmentId;
     if (options?.programId !== undefined) params.programId = options.programId;
+    if (options?.yearLevel !== undefined) params.yearLevel = options.yearLevel;
     const response = await apiClient.get<ApiResponse<Course[]>>("/courses", { params });
     return response.data;
   },
 
   async createCourse(data: Partial<Course>): Promise<ApiResponse<Course>> {
     const response = await apiClient.post<ApiResponse<Course>>("/courses", data);
+    return response.data;
+  },
+
+  async updateCourse(id: number, data: Partial<Course>): Promise<ApiResponse<Course>> {
+    const response = await apiClient.put<ApiResponse<Course>>(`/courses/${id}`, data);
     return response.data;
   },
 
@@ -238,10 +245,11 @@ export const academicApi = {
 
   async getEligibleStudents(
     courseOfferingId: number,
-    includeAllStudents = false
+    includeAllStudents = false,
+    includeAllSections = false
   ): Promise<ApiResponse<EligibleStudent[]>> {
     const response = await apiClient.get<ApiResponse<EligibleStudent[]>>("/enrollments/eligible", {
-      params: { courseOfferingId, includeAllStudents },
+      params: { courseOfferingId, includeAllStudents, includeAllSections },
     });
     return response.data;
   },

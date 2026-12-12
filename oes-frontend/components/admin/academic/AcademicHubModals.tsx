@@ -598,13 +598,23 @@ export function AssignmentModal({
           ) : (
             <select
               value={form.courseId}
-              onChange={(e) => setForm({ ...form, courseId: Number(e.target.value) })}
+              onChange={(e) => {
+                const nextId = Number(e.target.value);
+                const picked = scopedCourses.find((c) => c.id === nextId);
+                setForm({
+                  ...form,
+                  courseId: nextId,
+                  studentYearLevel: picked?.yearLevel
+                    ? String(picked.yearLevel)
+                    : form.studentYearLevel,
+                });
+              }}
               className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             >
               {scopedCourses.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.code} - {c.name} ({c.departmentName || `Dept #${c.departmentId}`})
+                  {c.code} - {c.name} (Year {c.yearLevel || 1} · {c.departmentName || `Dept #${c.departmentId}`})
                 </option>
               ))}
             </select>

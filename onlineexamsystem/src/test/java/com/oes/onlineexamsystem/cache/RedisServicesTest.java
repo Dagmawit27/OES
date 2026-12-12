@@ -1,6 +1,7 @@
 package com.oes.onlineexamsystem.cache;
 
 import com.oes.onlineexamsystem.academic.dto.AcademicYearDto;
+import com.oes.onlineexamsystem.academic.dto.CourseDto;
 import com.oes.onlineexamsystem.academic.dto.CourseOfferingDto;
 import com.oes.onlineexamsystem.academic.dto.SemesterDto;
 import com.oes.onlineexamsystem.academic.entity.Student;
@@ -209,6 +210,26 @@ class RedisServicesTest {
         assertNotNull(offeringDecoded);
         assertEquals("CS202", offeringDecoded.getCourseCode());
         assertEquals(42L, offeringDecoded.getEnrolledStudentsCount());
+
+        JacksonJsonRedisSerializer<CourseDto> courseSerializer =
+                new JacksonJsonRedisSerializer<>(objectMapper, objectMapper.constructType(CourseDto.class));
+        CourseDto courseDto = CourseDto.builder()
+                .id(3L)
+                .departmentId(1L)
+                .departmentName("Computing")
+                .programId(1L)
+                .programCode("CS")
+                .programName("BSc Computer Science")
+                .name("Database Systems")
+                .code("CS202")
+                .credits(3)
+                .yearLevel(2)
+                .isActive(true)
+                .build();
+        CourseDto courseDecoded = courseSerializer.deserialize(courseSerializer.serialize(courseDto));
+        assertNotNull(courseDecoded);
+        assertEquals(2, courseDecoded.getYearLevel());
+        assertEquals("CS202", courseDecoded.getCode());
     }
 
     @Test

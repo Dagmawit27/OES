@@ -176,12 +176,16 @@ public class CourseOfferingService {
         Program program = resolveProgram(dto.getProgramId());
         validateCourseBelongsToProgramDepartment(course, program);
 
+        Integer effectiveYearLevel = dto.getStudentYearLevel() != null
+                ? dto.getStudentYearLevel()
+                : (course.getYearLevel() != null ? course.getYearLevel() : 1);
+
         CourseOffering offering = CourseOffering.builder()
                 .course(course)
                 .semester(semester)
                 .instructor(instructor)
                 .program(program)
-                .studentYearLevel(dto.getStudentYearLevel())
+                .studentYearLevel(effectiveYearLevel)
                 .section(normalizedSection)
                 .maxStudents(dto.getMaxStudents() != null ? dto.getMaxStudents() : 50)
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
@@ -241,7 +245,9 @@ public class CourseOfferingService {
         offering.setSemester(semester);
         offering.setInstructor(instructor);
         offering.setProgram(program);
-        offering.setStudentYearLevel(dto.getStudentYearLevel());
+        offering.setStudentYearLevel(dto.getStudentYearLevel() != null
+                ? dto.getStudentYearLevel()
+                : (course.getYearLevel() != null ? course.getYearLevel() : offering.getStudentYearLevel()));
         offering.setSection(normalizedSection);
         if (dto.getMaxStudents() != null) {
             offering.setMaxStudents(dto.getMaxStudents());

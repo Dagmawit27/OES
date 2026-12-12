@@ -41,9 +41,10 @@ public class EnrollmentController {
     @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<List<EligibleStudentDto>>> getEligibleStudents(
             @RequestParam Long courseOfferingId,
-            @RequestParam(required = false, defaultValue = "false") boolean includeAllStudents) {
+            @RequestParam(required = false, defaultValue = "false") boolean includeAllStudents,
+            @RequestParam(required = false, defaultValue = "false") boolean includeAllSections) {
         List<EligibleStudentDto> eligible = enrollmentService.getEligibleStudentsForOffering(
-                courseOfferingId, includeAllStudents);
+                courseOfferingId, includeAllStudents, includeAllSections);
         return ResponseEntity.ok(ApiResponse.success("Eligible students identified successfully", eligible));
     }
 

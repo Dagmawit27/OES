@@ -96,6 +96,13 @@ public class EnrollmentService {
 
     @Transactional(readOnly = true)
     public List<EligibleStudentDto> getEligibleStudentsForOffering(Long offeringId, boolean includeAllStudents) {
+        return getEligibleStudentsForOffering(offeringId, includeAllStudents, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EligibleStudentDto> getEligibleStudentsForOffering(Long offeringId,
+                                                                   boolean includeAllStudents,
+                                                                   boolean includeAllSections) {
         CourseOffering offering = courseOfferingRepository.findById(offeringId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", offeringId));
 
@@ -104,7 +111,9 @@ public class EnrollmentService {
                 : (offering.getCourse().getDepartment() != null ? offering.getCourse().getDepartment().getProgram() : null);
         Department offeringDept = offering.getCourse() != null ? offering.getCourse().getDepartment() : null;
         AcademicYear offeringYear = offering.getSemester() != null ? offering.getSemester().getAcademicYear() : null;
-        Integer offeringYearLevel = offering.getStudentYearLevel();
+        Integer offeringYearLevel = offering.getStudentYearLevel() != null
+                ? offering.getStudentYearLevel()
+                : (offering.getCourse() != null ? offering.getCourse().getYearLevel() : null);
         String offeringSection = offering.getSection();
 
         Map<Long, EnrollmentStatus> existingStatuses = new HashMap<>();
@@ -147,6 +156,13 @@ public class EnrollmentService {
                             && matchesSec
                             && prev == null;
 
+                    if (!includeAllStudents && prev == null) {
+                        boolean sameCohortYear = matchesProg && matchesDept && matchesYear && matchesLevel;
+                        if (!sameCohortYear || (!includeAllSections && !matchesSec)) {
+                            return null;
+                        }
+                    }
+
                     return EligibleStudentDto.builder()
                             .studentId(s.getId())
                             .registrationNumber(s.getRegistrationNumber())
@@ -173,6 +189,7 @@ public class EnrollmentService {
                             .recommendedSelected(recommended)
                             .build();
                 })
+                .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(EligibleStudentDto::isRecommendedSelected).reversed()
                         .thenComparing(EligibleStudentDto::isAlreadyEnrolled)
                         .thenComparing(EligibleStudentDto::getRegistrationNumber))

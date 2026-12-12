@@ -12,6 +12,9 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     Optional<Course> findByCodeIgnoreCase(String code);
     boolean existsByCodeIgnoreCase(String code);
     List<Course> findByDepartmentId(Long departmentId);
+    List<Course> findByDepartmentIdAndYearLevel(Long departmentId, Integer yearLevel);
     List<Course> findByDepartmentProgramId(Long programId);
+    List<Course> findByDepartmentProgramIdAndYearLevel(Long programId, Integer yearLevel);
+    List<Course> findByYearLevel(Integer yearLevel);
     List<Course> findAllByIsActiveTrue();
 }

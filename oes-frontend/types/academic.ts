@@ -51,6 +51,7 @@ export interface Course {
   code: string;
   description?: string;
   credits: number;
+  yearLevel?: number;
   isActive: boolean;
 }
 

@@ -35,6 +35,7 @@ public class CourseDto implements Serializable {
 
     private String description;
     private Integer credits;
+    private Integer yearLevel;
     private Boolean isActive;
     private Instant createdAt;
 
@@ -52,6 +53,7 @@ public class CourseDto implements Serializable {
                 .code(course.getCode())
                 .description(course.getDescription())
                 .credits(course.getCredits())
+                .yearLevel(course.getYearLevel() != null ? course.getYearLevel() : 1)
                 .isActive(course.getIsActive())
                 .createdAt(course.getCreatedAt())
                 .build();
