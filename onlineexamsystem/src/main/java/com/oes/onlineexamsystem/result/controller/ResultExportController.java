@@ -1,6 +1,8 @@
 package com.oes.onlineexamsystem.result.controller;
 
 import com.oes.onlineexamsystem.auth.security.UserPrincipal;
+import com.oes.onlineexamsystem.common.dto.ApiResponse;
+import com.oes.onlineexamsystem.result.dto.AdminDashboardStatsDto;
 import com.oes.onlineexamsystem.result.service.GradingAndResultService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,17 @@ import org.springframework.web.bind.annotation.*;
 public class ResultExportController {
 
     private final GradingAndResultService gradingAndResultService;
+
+    /**
+     * Retrieve live institutional analytics for the Admin / Exam Officer dashboard.
+     */
+    @GetMapping("/dashboard-stats")
+    @PreAuthorize("hasAnyRole('ROLE_ADMIN', 'ROLE_EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<AdminDashboardStatsDto>> getAdminDashboardStats(
+            @RequestParam(required = false, defaultValue = "12") int months) {
+        AdminDashboardStatsDto stats = gradingAndResultService.getAdminDashboardStats(months);
+        return ResponseEntity.ok(ApiResponse.success("Dashboard analytics retrieved", stats));
+    }
 
     /**
      * Export examination results to CSV format.

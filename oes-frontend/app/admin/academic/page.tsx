@@ -1677,9 +1677,6 @@ export default function AdminAcademicHubPage() {
                         {programs.length}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Choose a degree program to browse its Academic Years &amp; Semesters, Departments, Course Assignments, Students, and Instructors.
-                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">

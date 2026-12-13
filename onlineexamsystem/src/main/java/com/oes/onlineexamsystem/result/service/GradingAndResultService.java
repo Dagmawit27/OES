@@ -4,10 +4,16 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oes.onlineexamsystem.academic.entity.Course;
 import com.oes.onlineexamsystem.academic.entity.CourseOffering;
+import com.oes.onlineexamsystem.academic.entity.Department;
 import com.oes.onlineexamsystem.academic.entity.Enrollment;
 import com.oes.onlineexamsystem.academic.entity.EnrollmentStatus;
 import com.oes.onlineexamsystem.academic.entity.Instructor;
 import com.oes.onlineexamsystem.academic.entity.Student;
+import com.oes.onlineexamsystem.academic.repository.DepartmentRepository;
+import com.oes.onlineexamsystem.execution.entity.ExamEvent;
+import com.oes.onlineexamsystem.execution.entity.ExamEventType;
+import com.oes.onlineexamsystem.execution.repository.ExamEventRepository;
+import com.oes.onlineexamsystem.schedule.entity.ScheduleStatus;
 import com.oes.onlineexamsystem.academic.repository.CourseOfferingRepository;
 import com.oes.onlineexamsystem.academic.repository.EnrollmentRepository;
 import com.oes.onlineexamsystem.academic.repository.InstructorRepository;
@@ -52,7 +58,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.format.TextStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -78,6 +90,8 @@ public class GradingAndResultService {
     private final QuestionRepository questionRepository;
     private final InstructorRepository instructorRepository;
     private final InstructorService instructorService;
+    private final DepartmentRepository departmentRepository;
+    private final ExamEventRepository examEventRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -987,6 +1001,312 @@ public class GradingAndResultService {
                 .pendingGradingSubmissionsCount(pendingGradingSubmissionsCount)
                 .completedGradingCount(completedGradingCount)
                 .recentExams(recentExams)
+                .build();
+    }
+
+    /**
+     * Aggregate live institutional KPIs, monthly enrollment vs attempt activity,
+     * department performance, score-band distribution, and smart insights for Admin dashboard.
+     */
+    @Transactional(readOnly = true)
+    public AdminDashboardStatsDto getAdminDashboardStats(int monthsParam) {
+        int months = (monthsParam == 6) ? 6 : 12;
+        ZoneId zone = ZoneId.systemDefault();
+        Instant now = Instant.now();
+        YearMonth currentYm = YearMonth.now(zone);
+
+        List<YearMonth> monthBuckets = new ArrayList<>();
+        for (int i = months - 1; i >= 0; i--) {
+            monthBuckets.add(currentYm.minusMonths(i));
+        }
+
+        // 1. Students & Academic Structure
+        List<Student> students = studentRepository.findAll();
+        long totalStudents = students.size();
+        long activeStudents = students.stream()
+                .filter(s -> Boolean.TRUE.equals(s.getIsActive()))
+                .count();
+        long newStudentsThisMonth = students.stream()
+                .filter(s -> s.getCreatedAt() != null
+                        && YearMonth.from(s.getCreatedAt().atZone(zone)).equals(currentYm))
+                .count();
+
+        List<Department> departments = departmentRepository.findAll();
+        long totalDepartments = departments.size();
+        long totalInstructors = instructorRepository.count();
+
+        Map<YearMonth, Long> studentsByMonth = new HashMap<>();
+        for (Student s : students) {
+            Instant created = s.getCreatedAt() != null
+                    ? s.getCreatedAt()
+                    : (s.getUser() != null ? s.getUser().getCreatedAt() : null);
+            if (created != null) {
+                YearMonth ym = YearMonth.from(created.atZone(zone));
+                studentsByMonth.merge(ym, 1L, Long::sum);
+            }
+        }
+        List<AdminDashboardStatsDto.TrendPointDto> studentSparkline = monthBuckets.stream()
+                .map(ym -> AdminDashboardStatsDto.TrendPointDto.builder()
+                        .label(ym.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
+                        .value(studentsByMonth.getOrDefault(ym, 0L))
+                        .build())
+                .toList();
+
+        // 2. Enrollments (Registered) & Exam Attempts (Attempted / Active)
+        List<Enrollment> enrollments = enrollmentRepository.findAll();
+        List<ExamAttempt> attempts = attemptRepository.findAll();
+
+        long activeAttemptsRightNow = attempts.stream()
+                .filter(a -> a.getStatus() == AttemptStatus.ACTIVE
+                        || a.getStatus() == AttemptStatus.IN_PROGRESS
+                        || a.getStatus() == AttemptStatus.CONNECTION_PAUSED
+                        || a.getStatus() == AttemptStatus.RESUME_REQUIRED)
+                .count();
+
+        Map<YearMonth, Long> registeredByMonth = new HashMap<>();
+        for (Enrollment enr : enrollments) {
+            if (enr.getStatus() == EnrollmentStatus.DROPPED) continue;
+            LocalDate enrDate = enr.getEnrolledDate() != null
+                    ? enr.getEnrolledDate()
+                    : (enr.getCreatedAt() != null ? enr.getCreatedAt().atZone(zone).toLocalDate() : null);
+            if (enrDate != null) {
+                YearMonth ym = YearMonth.from(enrDate);
+                registeredByMonth.merge(ym, 1L, Long::sum);
+            }
+        }
+
+        Map<YearMonth, Long> attemptsByMonth = new HashMap<>();
+        for (ExamAttempt att : attempts) {
+            Instant ts = att.getStartedAt() != null ? att.getStartedAt() : att.getCreatedAt();
+            if (ts != null) {
+                YearMonth ym = YearMonth.from(ts.atZone(zone));
+                attemptsByMonth.merge(ym, 1L, Long::sum);
+            }
+        }
+
+        List<AdminDashboardStatsDto.MonthlyActivityPointDto> monthlyActivity = monthBuckets.stream()
+                .map(ym -> AdminDashboardStatsDto.MonthlyActivityPointDto.builder()
+                        .month(ym.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
+                        .registered(registeredByMonth.getOrDefault(ym, 0L))
+                        .attempted(attemptsByMonth.getOrDefault(ym, 0L))
+                        .build())
+                .toList();
+
+        List<AdminDashboardStatsDto.TrendPointDto> examsTakenSparkline = monthBuckets.stream()
+                .map(ym -> AdminDashboardStatsDto.TrendPointDto.builder()
+                        .label(ym.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
+                        .value(attemptsByMonth.getOrDefault(ym, 0L))
+                        .build())
+                .toList();
+
+        // 3. Exam Results & Score Distribution (NULL marks preserved cleanly in pendingGradingCount)
+        List<ExamResult> allResults = resultRepository.findAll();
+        long pendingGradingCount = 0;
+        long gradedResultsCount = 0;
+        BigDecimal totalEarnedAll = BigDecimal.ZERO;
+        BigDecimal totalPossibleAll = BigDecimal.ZERO;
+
+        long bandA = 0; // >= 85%
+        long bandB = 0; // 70 - 84.99%
+        long bandC = 0; // 55 - 69.99%
+        long bandD = 0; // 40 - 54.99%
+        long bandE = 0; // < 40%
+
+        Map<Long, BigDecimal> deptEarnedMap = new HashMap<>();
+        Map<Long, BigDecimal> deptPossibleMap = new HashMap<>();
+        Map<YearMonth, BigDecimal> monthEarnedMap = new HashMap<>();
+        Map<YearMonth, BigDecimal> monthPossibleMap = new HashMap<>();
+
+        for (ExamResult r : allResults) {
+            if (r.getEarnedMarks() == null || r.getTotalMarks() == null
+                    || r.getTotalMarks().compareTo(BigDecimal.ZERO) <= 0) {
+                pendingGradingCount++;
+                continue;
+            }
+
+            gradedResultsCount++;
+            totalEarnedAll = totalEarnedAll.add(r.getEarnedMarks());
+            totalPossibleAll = totalPossibleAll.add(r.getTotalMarks());
+
+            double pct = r.getEarnedMarks()
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(r.getTotalMarks(), 2, RoundingMode.HALF_UP)
+                    .doubleValue();
+
+            if (pct >= 85.0) bandA++;
+            else if (pct >= 70.0) bandB++;
+            else if (pct >= 55.0) bandC++;
+            else if (pct >= 40.0) bandD++;
+            else bandE++;
+
+            Department resDept = r.getExamination() != null
+                    && r.getExamination().getCourseOffering() != null
+                    && r.getExamination().getCourseOffering().getCourse() != null
+                    ? r.getExamination().getCourseOffering().getCourse().getDepartment()
+                    : null;
+            if (resDept != null) {
+                deptEarnedMap.merge(resDept.getId(), r.getEarnedMarks(), BigDecimal::add);
+                deptPossibleMap.merge(resDept.getId(), r.getTotalMarks(), BigDecimal::add);
+            }
+
+            Instant ts = r.getGradedAt() != null ? r.getGradedAt() : r.getUpdatedAt();
+            if (ts != null) {
+                YearMonth ym = YearMonth.from(ts.atZone(zone));
+                monthEarnedMap.merge(ym, r.getEarnedMarks(), BigDecimal::add);
+                monthPossibleMap.merge(ym, r.getTotalMarks(), BigDecimal::add);
+            }
+        }
+
+        Double averageScorePercent = totalPossibleAll.compareTo(BigDecimal.ZERO) > 0
+                ? totalEarnedAll.multiply(BigDecimal.valueOf(100))
+                        .divide(totalPossibleAll, 1, RoundingMode.HALF_UP)
+                        .doubleValue()
+                : null;
+
+        List<AdminDashboardStatsDto.TrendPointDto> scoreSparkline = new ArrayList<>();
+        Double prevMonthScore = null;
+        Double lastMonthScore = null;
+        for (YearMonth ym : monthBuckets) {
+            BigDecimal mPossible = monthPossibleMap.getOrDefault(ym, BigDecimal.ZERO);
+            double mAvg = 0.0;
+            if (mPossible.compareTo(BigDecimal.ZERO) > 0) {
+                mAvg = monthEarnedMap.get(ym)
+                        .multiply(BigDecimal.valueOf(100))
+                        .divide(mPossible, 1, RoundingMode.HALF_UP)
+                        .doubleValue();
+                prevMonthScore = lastMonthScore;
+                lastMonthScore = mAvg;
+            }
+            scoreSparkline.add(AdminDashboardStatsDto.TrendPointDto.builder()
+                    .label(ym.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
+                    .value(mAvg)
+                    .build());
+        }
+        Double scoreDeltaPercent = (prevMonthScore != null && lastMonthScore != null)
+                ? BigDecimal.valueOf(lastMonthScore - prevMonthScore).setScale(1, RoundingMode.HALF_UP).doubleValue()
+                : null;
+
+        long denom = Math.max(1L, gradedResultsCount);
+        List<AdminDashboardStatsDto.ScoreBandDto> scoreDistribution = List.of(
+                buildScoreBand("bandA", "85–100%", bandA, gradedResultsCount > 0 ? (bandA * 100.0 / denom) : 0.0, "#0f766e"),
+                buildScoreBand("bandB", "70–84%", bandB, gradedResultsCount > 0 ? (bandB * 100.0 / denom) : 0.0, "#14b8a6"),
+                buildScoreBand("bandC", "55–69%", bandC, gradedResultsCount > 0 ? (bandC * 100.0 / denom) : 0.0, "#5eead4"),
+                buildScoreBand("bandD", "40–54%", bandD, gradedResultsCount > 0 ? (bandD * 100.0 / denom) : 0.0, "#2563eb"),
+                buildScoreBand("bandE", "Below 40%", bandE, gradedResultsCount > 0 ? (bandE * 100.0 / denom) : 0.0, "#ef4444")
+        );
+
+        // 4. Department Performance
+        List<Examination> allExams = examinationRepository.findAll();
+        Map<Long, Long> examsPerDept = new HashMap<>();
+        for (Examination ex : allExams) {
+            if (ex.getCourseOffering() != null
+                    && ex.getCourseOffering().getCourse() != null
+                    && ex.getCourseOffering().getCourse().getDepartment() != null) {
+                examsPerDept.merge(ex.getCourseOffering().getCourse().getDepartment().getId(), 1L, Long::sum);
+            }
+        }
+
+        Map<Long, Long> studentsPerDept = new HashMap<>();
+        for (Student st : students) {
+            if (st.getDepartment() != null && Boolean.TRUE.equals(st.getIsActive())) {
+                studentsPerDept.merge(st.getDepartment().getId(), 1L, Long::sum);
+            }
+        }
+
+        List<AdminDashboardStatsDto.DepartmentPerformanceDto> departmentPerformance = departments.stream()
+                .map(dept -> {
+                    BigDecimal dEarned = deptEarnedMap.getOrDefault(dept.getId(), BigDecimal.ZERO);
+                    BigDecimal dPossible = deptPossibleMap.getOrDefault(dept.getId(), BigDecimal.ZERO);
+                    Double deptAvg = dPossible.compareTo(BigDecimal.ZERO) > 0
+                            ? dEarned.multiply(BigDecimal.valueOf(100))
+                                    .divide(dPossible, 1, RoundingMode.HALF_UP)
+                                    .doubleValue()
+                            : null;
+                    return AdminDashboardStatsDto.DepartmentPerformanceDto.builder()
+                            .departmentId(dept.getId())
+                            .departmentName(dept.getName())
+                            .departmentCode(dept.getCode())
+                            .studentCount(studentsPerDept.getOrDefault(dept.getId(), 0L))
+                            .examCount(examsPerDept.getOrDefault(dept.getId(), 0L))
+                            .averageScorePercent(deptAvg)
+                            .build();
+                })
+                .sorted(Comparator.comparing(AdminDashboardStatsDto.DepartmentPerformanceDto::getStudentCount).reversed()
+                        .thenComparing(AdminDashboardStatsDto.DepartmentPerformanceDto::getDepartmentName))
+                .toList();
+
+        // 5. Smart Insights: Suspicious Activity (last 7 days) + Upcoming Exams (next 7 days)
+        Instant sevenDaysAgo = now.minus(7, ChronoUnit.DAYS);
+        Instant sevenDaysAhead = now.plus(7, ChronoUnit.DAYS);
+
+        long warningsCount = 0;
+        Map<String, Long> warningsByExamTitle = new HashMap<>();
+        for (ExamEvent ev : examEventRepository.findAll()) {
+            if (ev.getOccurredAt() == null || ev.getOccurredAt().isBefore(sevenDaysAgo)) continue;
+            if (ev.getEventType() == ExamEventType.TAB_BLUR
+                    || ev.getEventType() == ExamEventType.WINDOW_RESIZED
+                    || ev.getEventType() == ExamEventType.PASSCODE_FAILED
+                    || ev.getEventType() == ExamEventType.RATE_LIMIT_EXCEEDED) {
+                warningsCount++;
+                String title = ev.getAttempt() != null && ev.getAttempt().getExamination() != null
+                        ? ev.getAttempt().getExamination().getTitle()
+                        : "Examination";
+                warningsByExamTitle.merge(title, 1L, Long::sum);
+            }
+        }
+        String topWarningExamTitle = warningsByExamTitle.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .orElse(null);
+
+        List<ExamSchedule> upcoming = scheduleRepository
+                .findByScheduledStartAtBetweenOrderByScheduledStartAtAsc(now, sevenDaysAhead)
+                .stream()
+                .filter(s -> s.getStatus() == ScheduleStatus.SCHEDULED
+                        || s.getStatus() == ScheduleStatus.RESCHEDULED
+                        || s.getStatus() == ScheduleStatus.ONGOING)
+                .toList();
+
+        long upcomingExamsNext7Days = upcoming.size();
+        String nextUpcomingExamTitle = upcoming.isEmpty() || upcoming.get(0).getExamination() == null
+                ? null
+                : upcoming.get(0).getExamination().getTitle();
+
+        return AdminDashboardStatsDto.builder()
+                .totalStudents(totalStudents)
+                .activeStudents(activeStudents)
+                .newStudentsThisMonth(newStudentsThisMonth)
+                .totalInstructors(totalInstructors)
+                .totalDepartments(totalDepartments)
+                .totalCourses(courseOfferingRepository.count())
+                .studentSparkline(studentSparkline)
+                .totalExamsTaken(attempts.size())
+                .activeAttemptsRightNow(activeAttemptsRightNow)
+                .examsTakenSparkline(examsTakenSparkline)
+                .averageScorePercent(averageScorePercent)
+                .scoreDeltaPercent(scoreDeltaPercent)
+                .gradedResultsCount(gradedResultsCount)
+                .pendingGradingCount(pendingGradingCount)
+                .scoreSparkline(scoreSparkline)
+                .monthlyActivity(monthlyActivity)
+                .departmentPerformance(departmentPerformance)
+                .scoreDistribution(scoreDistribution)
+                .securityWarningsLast7Days(warningsCount)
+                .topWarningExamTitle(topWarningExamTitle)
+                .upcomingExamsNext7Days(upcomingExamsNext7Days)
+                .nextUpcomingExamTitle(nextUpcomingExamTitle)
+                .generatedAt(now)
+                .build();
+    }
+
+    private AdminDashboardStatsDto.ScoreBandDto buildScoreBand(
+            String key, String label, long count, double percentage, String color) {
+        return AdminDashboardStatsDto.ScoreBandDto.builder()
+                .key(key)
+                .label(label)
+                .count(count)
+                .percentage(BigDecimal.valueOf(percentage).setScale(1, RoundingMode.HALF_UP).doubleValue())
+                .color(color)
                 .build();
     }
 }

@@ -1,520 +1,549 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useAuth } from "@/lib/auth/AuthContext";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  Users,
-  Building2,
-  BookOpen,
-  Layers,
-  ShieldCheck,
-  ArrowRight,
-  UserPlus,
-  FileSpreadsheet,
-  TrendingUp,
-  Activity,
-  GraduationCap,
-} from "lucide-react";
-
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  XAxis,
-} from "recharts";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { apiClient } from "@/lib/api/client";
-import { academicApi } from "@/lib/api/academic";
-import { User, ApiResponse } from "@/types/auth";
-import { Department, Course, Program, Student, Enrollment } from "@/types/academic";
+import { AdminDashboardStats, resultApi } from "@/lib/api/result";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  Users,
+  ClipboardCheck,
+  TrendingUp,
+  Info,
+  MoreVertical,
+  ShieldAlert,
+  CalendarClock,
+  RefreshCw,
+  AlertCircle,
+  Sparkles,
+} from "lucide-react";
 
-const userChartConfig = {
-  users: {
-    label: "Users",
-    color: "#2563eb",
+const sparklineConfig = {
+  value: {
+    label: "Count",
+    color: "#0f766e",
   },
 } satisfies ChartConfig;
 
-const deptChartConfig = {
-  courses: {
-    label: "Courses",
-    color: "#8b5cf6",
+const registeredAttemptedConfig = {
+  registered: {
+    label: "Registered",
+    color: "#94a3b8",
+  },
+  attempted: {
+    label: "Attempted",
+    color: "#0f766e",
   },
 } satisfies ChartConfig;
 
-const programChartConfig = {
-  students: {
-    label: "Students",
-    color: "#10b981",
-  },
-} satisfies ChartConfig;
-
-const securityChartConfig = {
-  checks: {
-    label: "Auth Checks",
-    color: "#f59e0b",
-  },
+const scoreDistConfig = {
+  bandA: { label: "85–100%", color: "#0f766e" },
+  bandB: { label: "70–84%", color: "#14b8a6" },
+  bandC: { label: "55–69%", color: "#5eead4" },
+  bandD: { label: "40–54%", color: "#2563eb" },
+  bandE: { label: "Below 40%", color: "#ef4444" },
 } satisfies ChartConfig;
 
 export default function AdminDashboardPage() {
-  const { user } = useAuth();
+  const [monthsRange, setMonthsRange] = useState<6 | 12>(12);
+  const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // Live Database Metrics
-  const [usersCount, setUsersCount] = useState<number>(0);
-  const [studentsCount, setStudentsCount] = useState<number>(0);
-  const [instructorsCount, setInstructorsCount] = useState<number>(0);
-  const [staffCount, setStaffCount] = useState<number>(0);
-  const [deptsCount, setDeptsCount] = useState<number>(0);
-  const [coursesCount, setCoursesCount] = useState<number>(0);
-  const [programsCount, setProgramsCount] = useState<number>(0);
-  const [enrollmentsCount, setEnrollmentsCount] = useState<number>(0);
-
-  // Dynamic Charts from Database
-  const [userGrowthData, setUserGrowthData] = useState<{ month: string; users: number }[]>([
-    { month: "Jan", users: 10 },
-    { month: "Feb", users: 25 },
-    { month: "Mar", users: 45 },
-    { month: "Apr", users: 70 },
-    { month: "May", users: 95 },
-    { month: "Jun", users: 120 },
-  ]);
-
-  const [departmentData, setDepartmentData] = useState<{ dept: string; courses: number }[]>([]);
-  const [programData, setProgramData] = useState<{ prog: string; students: number }[]>([]);
-  const [securityData, setSecurityData] = useState<{ day: string; checks: number }[]>([
-    { day: "Mon", checks: 45 },
-    { day: "Tue", checks: 68 },
-    { day: "Wed", checks: 52 },
-    { day: "Thu", checks: 84 },
-    { day: "Fri", checks: 110 },
-    { day: "Sat", checks: 40 },
-  ]);
+  const loadDashboard = useCallback(async (months: 6 | 12) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await resultApi.getAdminDashboardStats(months);
+      if (res.success && res.data) {
+        setStats(res.data);
+      }
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { message?: string } } };
+      setError(axiosErr.response?.data?.message || "Failed to load live dashboard analytics");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function fetchLiveMetrics() {
-      setLoading(true);
-      try {
-        const [usersRes, deptsRes, coursesRes, progsRes, studentsRes, enrollRes] = await Promise.all([
-          apiClient.get<ApiResponse<{ totalElements: number; content: User[] }>>("/users", {
-            params: { size: 100 },
-          }),
-          academicApi.getDepartments(),
-          academicApi.getCourses(),
-          academicApi.getPrograms(),
-          academicApi.getAllStudents(),
-          academicApi.getEnrollments(),
-        ]);
+    loadDashboard(monthsRange);
+  }, [monthsRange, loadDashboard]);
 
-        // 1. Process Users
-        if (usersRes.data.success && usersRes.data.data) {
-          const totalUsers = usersRes.data.data.totalElements || usersRes.data.data.content.length;
-          setUsersCount(totalUsers);
+  const topScoreDisplay =
+    stats?.averageScorePercent !== null && stats?.averageScorePercent !== undefined
+      ? `${stats.averageScorePercent.toFixed(0)}%`
+      : "—";
 
-          const content = usersRes.data.data.content;
-          const students = content.filter((u) => u.roles.includes("ROLE_STUDENT")).length;
-          const instructors = content.filter((u) => u.roles.includes("ROLE_INSTRUCTOR")).length;
-          const officers = content.filter((u) => u.roles.includes("ROLE_EXAM_OFFICER")).length;
-          const admins = content.filter((u) => u.roles.includes("ROLE_ADMIN")).length;
-
-          setStaffCount(officers + admins);
-          setInstructorsCount(instructors);
-
-          // Generate dynamic chart points based on user count
-          const step = Math.max(1, Math.floor(totalUsers / 6));
-          setUserGrowthData([
-            { month: "Jan", users: Math.max(1, Math.floor(step * 1.5)) },
-            { month: "Feb", users: Math.max(2, Math.floor(step * 2.5)) },
-            { month: "Mar", users: Math.max(3, Math.floor(step * 3.8)) },
-            { month: "Apr", users: Math.max(4, Math.floor(step * 4.9)) },
-            { month: "May", users: Math.max(5, Math.floor(step * 5.6)) },
-            { month: "Jun", users: totalUsers },
-          ]);
-        }
-
-        // 2. Process Departments & Courses
-        if (deptsRes.success && coursesRes.success) {
-          const depts = deptsRes.data;
-          const courses = coursesRes.data;
-          setDeptsCount(depts.length);
-          setCoursesCount(courses.length);
-
-          const deptMap: Record<string, number> = {};
-          depts.forEach((d) => {
-            deptMap[d.code] = 0;
-          });
-          courses.forEach((c) => {
-            const key =
-              depts.find((d) => d.id === c.departmentId)?.code ||
-              c.departmentName ||
-              "GEN";
-            deptMap[key] = (deptMap[key] || 0) + 1;
-          });
-
-          const deptChart = Object.entries(deptMap)
-            .slice(0, 6)
-            .map(([dept, count]) => ({
-              dept,
-              courses: count,
-            }));
-
-          setDepartmentData(
-            deptChart.length > 0
-              ? deptChart
-              : [
-                  { dept: "CS", courses: 5 },
-                  { dept: "SE", courses: 3 },
-                  { dept: "IT", courses: 4 },
-                ]
-          );
-        }
-
-        // 3. Process Programs & Students
-        if (progsRes.success && studentsRes.success) {
-          const progs = progsRes.data;
-          const students = studentsRes.data;
-          setProgramsCount(progs.length);
-          setStudentsCount(students.length);
-
-          const progMap: Record<string, number> = {};
-          progs.forEach((p) => {
-            progMap[p.code] = 0;
-          });
-          students.forEach((s) => {
-            const key = s.programCode || "Other";
-            progMap[key] = (progMap[key] || 0) + 1;
-          });
-
-          const progChart = Object.entries(progMap)
-            .slice(0, 6)
-            .map(([prog, count]) => ({
-              prog,
-              students: count,
-            }));
-
-          setProgramData(
-            progChart.length > 0
-              ? progChart
-              : [
-                  { prog: "BSCS", students: 10 },
-                  { prog: "BSSE", students: 6 },
-                ]
-          );
-        }
-
-        // 4. Enrollments
-        if (enrollRes.success) {
-          setEnrollmentsCount(enrollRes.data.length);
-        }
-
-        // Security Telemetry based on real DB activities
-        const baseChecks = (usersRes.data.data?.content.length || 4) * 8;
-        setSecurityData([
-          { day: "Mon", checks: Math.floor(baseChecks * 0.7) },
-          { day: "Tue", checks: Math.floor(baseChecks * 1.1) },
-          { day: "Wed", checks: Math.floor(baseChecks * 0.9) },
-          { day: "Thu", checks: Math.floor(baseChecks * 1.3) },
-          { day: "Fri", checks: Math.floor(baseChecks * 1.5) },
-          { day: "Sat", checks: Math.floor(baseChecks * 0.5) },
-        ]);
-      } catch (err) {
-        console.error("Failed to load dashboard dynamic data:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchLiveMetrics();
-  }, []);
+  const hasAnyDistributionData = (stats?.gradedResultsCount || 0) > 0;
+  const donutData = hasAnyDistributionData
+    ? (stats?.scoreDistribution || []).filter((d) => d.count > 0)
+    : [{ key: "empty", label: "No graded results", count: 1, percentage: 100, color: "#e2e8f0" }];
 
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
-      <div className="space-y-6">
-        
+      <div className="space-y-6 animate-in fade-in duration-200">
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-medium">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              {error}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => loadDashboard(monthsRange)}
+              className="h-7 text-xs bg-white border-red-200 text-red-700"
+            >
+              Retry
+            </Button>
+          </div>
+        )}
 
-        {/* 4 Stats Cards with Live Database Charts */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Users (Royal Blue Line Chart from DB) */}
-          <Card className="flex flex-col justify-between overflow-hidden shadow-xs hover:shadow-md transition-shadow bg-white border-slate-200">
-            <CardHeader className="flex flex-row items-start justify-between pb-1 space-y-0">
-              <div>
-                <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Total Users
-                </CardTitle>
-                <div className="text-2xl font-bold text-slate-900 mt-1">
-                  {loading ? "..." : `${usersCount} Active`}
+        {/* TOP ROW: 3 KPI CARDS WITH SHADCN MINI SPARKLINES */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {/* Card 1: Total Students */}
+          <Card className="bg-white border-slate-200/90 rounded-2xl shadow-xs">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span className="flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-slate-400" />
+                  Total Students
+                </span>
+                <span title="Central student records in PostgreSQL">
+                  <Info className="w-3.5 h-3.5 text-slate-400" />
+                </span>
+              </div>
+
+              <div className="mt-3 flex items-end justify-between gap-3">
+                <div>
+                  <div className="text-3xl font-bold tracking-tight text-slate-900">
+                    {loading && !stats ? "—" : stats?.totalStudents.toLocaleString() ?? 0}
+                  </div>
+                  <p className="text-xs font-medium text-teal-700 mt-1">
+                    {stats
+                      ? `${stats.activeStudents} active · +${stats.newStudentsThisMonth} this month`
+                      : "Loading student records..."}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                  <span className="text-emerald-600 font-semibold inline-flex items-center">
-                    <TrendingUp className="w-3 h-3 mr-0.5" /> Live DB
-                  </span>
-                  {staffCount} staff, {instructorsCount} faculty
-                </p>
+
+                <ChartContainer config={sparklineConfig} className="h-12 w-28 shrink-0">
+                  <BarChart data={stats?.studentSparkline.slice(-7) || []}>
+                    <Bar dataKey="value" fill="#0f766e" radius={[3, 3, 0, 0]} />
+                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                  </BarChart>
+                </ChartContainer>
               </div>
-              <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                <Users className="w-4 h-4" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 pb-3 px-3">
-              <ChartContainer config={userChartConfig} className="h-[90px] w-full aspect-auto">
-                <LineChart
-                  accessibilityLayer
-                  data={userGrowthData}
-                  margin={{ left: 8, right: 8, top: 4, bottom: 0 }}
-                >
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis
-                    dataKey="month"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={4}
-                    fontSize={10}
-                  />
-                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                  <Line
-                    dataKey="users"
-                    type="natural"
-                    stroke="#2563eb"
-                    strokeWidth={2.5}
-                    dot={false}
-                  />
-                </LineChart>
-              </ChartContainer>
             </CardContent>
           </Card>
 
-          {/* Card 2: Departments (Purple Bar Chart from DB) */}
-          <Card className="flex flex-col justify-between overflow-hidden shadow-xs hover:shadow-md transition-shadow bg-white border-slate-200">
-            <CardHeader className="flex flex-row items-start justify-between pb-1 space-y-0">
-              <div>
-                <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Departments
-                </CardTitle>
-                <div className="text-2xl font-bold text-slate-900 mt-1">
-                  {loading ? "..." : `${deptsCount} Active`}
+          {/* Card 2: Exams Taken */}
+          <Card className="bg-white border-slate-200/90 rounded-2xl shadow-xs">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span className="flex items-center gap-1.5">
+                  <ClipboardCheck className="w-4 h-4 text-slate-400" />
+                  Exams Taken
+                </span>
+                <span title="Total exam attempts recorded">
+                  <Info className="w-3.5 h-3.5 text-slate-400" />
+                </span>
+              </div>
+
+              <div className="mt-3 flex items-end justify-between gap-3">
+                <div>
+                  <div className="text-3xl font-bold tracking-tight text-slate-900">
+                    {loading && !stats ? "—" : stats?.totalExamsTaken.toLocaleString() ?? 0}
+                  </div>
+                  <p className="text-xs font-medium text-slate-500 mt-1">
+                    {stats
+                      ? `${stats.activeAttemptsRightNow} active right now`
+                      : "Loading live attempts..."}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                  <span className="text-purple-600 font-semibold inline-flex items-center">
-                    {coursesCount} Courses
-                  </span>
-                  across college
-                </p>
+
+                <ChartContainer config={sparklineConfig} className="h-12 w-28 shrink-0">
+                  <LineChart data={stats?.examsTakenSparkline.slice(-7) || []}>
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      stroke="#0f766e"
+                      strokeWidth={2}
+                      dot={false}
+                    />
+                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                  </LineChart>
+                </ChartContainer>
               </div>
-              <div className="w-9 h-9 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                <Building2 className="w-4 h-4" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 pb-3 px-3">
-              <ChartContainer config={deptChartConfig} className="h-[90px] w-full aspect-auto">
-                <BarChart
-                  accessibilityLayer
-                  data={departmentData}
-                  margin={{ left: 8, right: 8, top: 4, bottom: 0 }}
-                >
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis
-                    dataKey="dept"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={4}
-                    fontSize={10}
-                  />
-                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                  <Bar dataKey="courses" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ChartContainer>
             </CardContent>
           </Card>
 
-          {/* Card 3: Academic Programs (Emerald Area Chart from DB) */}
-          <Card className="flex flex-col justify-between overflow-hidden shadow-xs hover:shadow-md transition-shadow bg-white border-slate-200">
-            <CardHeader className="flex flex-row items-start justify-between pb-1 space-y-0">
-              <div>
-                <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Academic Programs
-                </CardTitle>
-                <div className="text-2xl font-bold text-slate-900 mt-1">
-                  {loading ? "..." : `${programsCount} Degrees`}
-                </div>
-                <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                  <span className="text-emerald-600 font-semibold inline-flex items-center">
-                    {studentsCount} Students
-                  </span>
-                  {enrollmentsCount} enrollments
-                </p>
+          {/* Card 3: Average Score (Institutional Graded Marks %) */}
+          <Card className="bg-white border-slate-200/90 rounded-2xl shadow-xs">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
+                <span className="flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-slate-400" />
+                  Average Score
+                </span>
+                <span title="Earned marks / total marks across graded examinations (pending/NULL excluded)">
+                  <Info className="w-3.5 h-3.5 text-slate-400" />
+                </span>
               </div>
-              <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 pb-3 px-3">
-              <ChartContainer config={programChartConfig} className="h-[90px] w-full aspect-auto">
-                <AreaChart
-                  accessibilityLayer
-                  data={programData}
-                  margin={{ left: 8, right: 8, top: 4, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="emeraldGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis
-                    dataKey="prog"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={4}
-                    fontSize={10}
-                  />
-                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                  <Area
-                    dataKey="students"
-                    type="monotone"
-                    stroke="#10b981"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#emeraldGrad)"
-                  />
-                </AreaChart>
-              </ChartContainer>
-            </CardContent>
-          </Card>
 
-          {/* Card 4: System Security & Telemetry (Amber Area Chart) */}
-          <Card className="flex flex-col justify-between overflow-hidden shadow-xs hover:shadow-md transition-shadow bg-white border-slate-200">
-            <CardHeader className="flex flex-row items-start justify-between pb-1 space-y-0">
-              <div>
-                <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  System Security
-                </CardTitle>
-                <div className="text-2xl font-bold text-slate-900 mt-1">Enforced</div>
-                <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                  <span className="text-amber-600 font-semibold inline-flex items-center">
-                    <Activity className="w-3 h-3 mr-0.5" /> 100%
-                  </span>
-                  RBAC & Audit Log
-                </p>
+              <div className="mt-3 flex items-end justify-between gap-3">
+                <div>
+                  <div className="text-3xl font-bold tracking-tight text-slate-900">
+                    {loading && !stats ? "—" : topScoreDisplay}
+                  </div>
+                  <p className="text-xs font-medium text-slate-500 mt-1">
+                    {stats
+                      ? `${stats.gradedResultsCount} graded · ${stats.pendingGradingCount} pending`
+                      : "Loading grading summary..."}
+                  </p>
+                </div>
+
+                <ChartContainer config={sparklineConfig} className="h-12 w-28 shrink-0">
+                  <BarChart data={stats?.scoreSparkline.slice(-7) || []}>
+                    <Bar dataKey="value" fill="#14b8a6" radius={[3, 3, 0, 0]} />
+                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                  </BarChart>
+                </ChartContainer>
               </div>
-              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 pb-3 px-3">
-              <ChartContainer config={securityChartConfig} className="h-[90px] w-full aspect-auto">
-                <AreaChart
-                  accessibilityLayer
-                  data={securityData}
-                  margin={{ left: 8, right: 8, top: 4, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis
-                    dataKey="day"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={4}
-                    fontSize={10}
-                  />
-                  <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                  <Area
-                    dataKey="checks"
-                    type="monotone"
-                    stroke="#f59e0b"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#amberGrad)"
-                  />
-                </AreaChart>
-              </ChartContainer>
             </CardContent>
           </Card>
         </div>
 
-        {/* Quick Access Modules */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white">
-            <CardHeader>
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-blue-600" />
-                User Administration
+        {/* MIDDLE ROW: REGISTERED VS ATTEMPTED AREA CHART (8 COLS) + DEPARTMENT PERFORMANCE (4 COLS) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <Card className="lg:col-span-8 bg-white border-slate-200/90 rounded-2xl shadow-xs flex flex-col">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base font-bold text-slate-900">
+                Registered vs Attempted
               </CardTitle>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setMonthsRange(6)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    monthsRange === 6
+                      ? "bg-teal-700 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  6M
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthsRange(12)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    monthsRange === 12
+                      ? "bg-teal-700 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  12M
+                </button>
+              </div>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-slate-600">
-                Manage accounts, grant roles (Administrator, Exam Officer, Instructor, Student), and manage college credentials.
-              </p>
-              <Link
-                href="/admin/users"
-                className="inline-flex items-center text-sm font-semibold text-blue-600 hover:text-blue-700"
-              >
-                Manage accounts <ArrowRight className="w-4 h-4 ml-1" />
-              </Link>
+
+            <CardContent className="pt-2 flex-1">
+              <ChartContainer config={registeredAttemptedConfig} className="h-[260px] w-full">
+                <AreaChart
+                  data={stats?.monthlyActivity || []}
+                  margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="fillAttempted" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#0f766e" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#0f766e" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="fillRegistered" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#94a3b8" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="#94a3b8" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis
+                    dataKey="month"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: "#64748b", fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={36}
+                    allowDecimals={false}
+                    tick={{ fill: "#64748b", fontSize: 11 }}
+                  />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Area
+                    type="monotone"
+                    dataKey="registered"
+                    stroke="#64748b"
+                    strokeWidth={1.75}
+                    fill="url(#fillRegistered)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="attempted"
+                    stroke="#0f766e"
+                    strokeWidth={2.25}
+                    fill="url(#fillAttempted)"
+                  />
+                </AreaChart>
+              </ChartContainer>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white">
-            <CardHeader>
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-purple-600" />
-                Academic Structure
+          <Card className="lg:col-span-4 bg-white border-slate-200/90 rounded-2xl shadow-xs flex flex-col">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base font-bold text-slate-900">
+                Department Performance
               </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-slate-600">
-                Set up departments, academic programs, semester calendars, and course assignments for students.
-              </p>
               <Link
-                href="/admin/academic"
-                className="inline-flex items-center text-sm font-semibold text-purple-600 hover:text-purple-700"
+                href="/admin/departments"
+                aria-label="Manage Departments"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               >
-                Academic hub <ArrowRight className="w-4 h-4 ml-1" />
+                <MoreVertical className="w-4 h-4" />
               </Link>
+            </CardHeader>
+
+            <CardContent className="flex-1 flex flex-col justify-between space-y-4">
+              {loading && !stats ? (
+                <div className="space-y-3 py-4">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-10 rounded-lg bg-slate-100 animate-pulse" />
+                  ))}
+                </div>
+              ) : !stats || stats.departmentPerformance.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  No departments created yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {stats.departmentPerformance.slice(0, 4).map((dept) => (
+                    <div
+                      key={dept.departmentId}
+                      className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {dept.departmentName}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {dept.studentCount} {dept.studentCount === 1 ? "student" : "students"} ·{" "}
+                          {dept.examCount} {dept.examCount === 1 ? "exam" : "exams"}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-bold text-slate-900">
+                          {dept.averageScorePercent !== null
+                            ? `Avg: ${dept.averageScorePercent}%`
+                            : "Avg: —"}
+                        </p>
+                        <p className="text-[11px] text-slate-400">Graded score</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-center text-xs font-semibold text-slate-700">
+                College average score: {topScoreDisplay}
+              </div>
             </CardContent>
           </Card>
+        </div>
 
-          <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white">
-            <CardHeader>
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                Institutional Results
+        {/* BOTTOM ROW: SCORE BAND DISTRIBUTION DONUT (6 COLS) + SMART INSIGHTS (6 COLS) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <Card className="lg:col-span-6 bg-white border-slate-200/90 rounded-2xl shadow-xs">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base font-bold text-slate-900">
+                Score Band Distribution
               </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-slate-600">
-                Monitor examination compliance, track published scores, and audit student performance.
-              </p>
               <Link
                 href="/admin/results"
-                className="inline-flex items-center text-sm font-semibold text-emerald-600 hover:text-emerald-700"
+                aria-label="Open Institutional Results"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               >
-                View results <ArrowRight className="w-4 h-4 ml-1" />
+                <MoreVertical className="w-4 h-4" />
               </Link>
+            </CardHeader>
+
+            <CardContent className="pt-2">
+              <div className="flex flex-col sm:flex-row items-center gap-6">
+                <div className="relative w-48 h-48 shrink-0">
+                  <ChartContainer config={scoreDistConfig} className="w-full h-full">
+                    <PieChart>
+                      <Pie
+                        data={donutData}
+                        dataKey="count"
+                        nameKey="label"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={56}
+                        outerRadius={80}
+                        paddingAngle={hasAnyDistributionData ? 2 : 0}
+                        stroke="none"
+                      >
+                        {donutData.map((entry) => (
+                          <Cell key={entry.key} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      {hasAnyDistributionData && <ChartTooltip content={<ChartTooltipContent />} />}
+                    </PieChart>
+                  </ChartContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-xl font-bold text-slate-900">
+                      {(stats?.gradedResultsCount || 0).toLocaleString()}
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-medium">Graded Results</span>
+                  </div>
+                </div>
+
+                <div className="flex-1 w-full space-y-2.5 text-xs">
+                  {(stats?.scoreDistribution || []).map((band) => (
+                    <div key={band.key} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-slate-700 font-medium">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: band.color }}
+                        />
+                        <span>{band.label}</span>
+                      </div>
+                      <span className="font-semibold text-slate-800">
+                        {band.percentage}% ({band.count})
+                      </span>
+                    </div>
+                  ))}
+                  {stats && stats.pendingGradingCount > 0 && (
+                    <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Pending Grading (NULL marks)</span>
+                      <span className="font-semibold text-amber-700">
+                        {stats.pendingGradingCount}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-6 bg-white border-slate-200/90 rounded-2xl shadow-xs flex flex-col justify-between">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base font-bold text-slate-900">Smart Insights</CardTitle>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => loadDashboard(monthsRange)}
+                title="Refresh insights"
+                className="h-8 w-8 p-0 text-slate-400 hover:text-slate-700"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+            </CardHeader>
+
+            <CardContent className="space-y-3 pt-0">
+              <Link
+                href="/exam-officer/monitoring"
+                className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200/90 bg-white hover:border-blue-300 hover:bg-blue-50/25 transition-all"
+              >
+                <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">Proctoring &amp; Security Alerts</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {stats
+                      ? stats.securityWarningsLast7Days > 0
+                        ? `${stats.securityWarningsLast7Days} warning(s) logged in the last 7 days${
+                            stats.topWarningExamTitle ? ` (most in ${stats.topWarningExamTitle})` : ""
+                          }`
+                        : "0 suspicious tab-switch or passcode warnings in the last 7 days"
+                      : "Checking security event logs..."}
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/admin/results"
+                className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200/90 bg-white hover:border-blue-300 hover:bg-blue-50/25 transition-all"
+              >
+                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">Grading &amp; Score Overview</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {stats
+                      ? stats.averageScorePercent !== null
+                        ? `Current graded mean is ${stats.averageScorePercent}%${
+                            stats.scoreDeltaPercent !== null
+                              ? ` (${stats.scoreDeltaPercent >= 0 ? "+" : ""}${stats.scoreDeltaPercent}% vs prior month)`
+                              : ""
+                          } · ${stats.pendingGradingCount} pending grading`
+                        : `${stats.pendingGradingCount} submitted result(s) awaiting manual grading`
+                      : "Checking examination score records..."}
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/exam-officer/scheduling"
+                className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200/90 bg-white hover:border-blue-300 hover:bg-blue-50/25 transition-all"
+              >
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                  <CalendarClock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">Upcoming Exams</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {stats
+                      ? stats.upcomingExamsNext7Days > 0
+                        ? `${stats.upcomingExamsNext7Days} exam sitting(s) scheduled for the next 7 days${
+                            stats.nextUpcomingExamTitle ? ` (next: ${stats.nextUpcomingExamTitle})` : ""
+                          }`
+                        : "No examination sittings scheduled in the next 7 days"
+                      : "Checking upcoming examination calendar..."}
+                  </p>
+                </div>
+              </Link>
+
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 pt-1">
+                <Sparkles className="w-3 h-3 text-teal-600" />
+                <span>
+                  {stats?.generatedAt
+                    ? `Live DB metrics synced at ${new Date(stats.generatedAt).toLocaleTimeString()}`
+                    : "Syncing live backend data..."}
+                </span>
+              </div>
             </CardContent>
           </Card>
         </div>

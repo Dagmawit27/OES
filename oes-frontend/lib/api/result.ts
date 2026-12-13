@@ -31,7 +31,58 @@ export interface InstructorDashboardStats {
   }>;
 }
 
+export interface AdminDashboardStats {
+  totalStudents: number;
+  activeStudents: number;
+  newStudentsThisMonth: number;
+  totalInstructors: number;
+  totalDepartments: number;
+  totalCourses: number;
+  studentSparkline: Array<{ label: string; value: number }>;
+
+  totalExamsTaken: number;
+  activeAttemptsRightNow: number;
+  examsTakenSparkline: Array<{ label: string; value: number }>;
+
+  averageScorePercent: number | null;
+  scoreDeltaPercent: number | null;
+  gradedResultsCount: number;
+  pendingGradingCount: number;
+  scoreSparkline: Array<{ label: string; value: number }>;
+
+  monthlyActivity: Array<{ month: string; registered: number; attempted: number }>;
+  departmentPerformance: Array<{
+    departmentId: number;
+    departmentName: string;
+    departmentCode: string;
+    studentCount: number;
+    examCount: number;
+    averageScorePercent: number | null;
+  }>;
+  scoreDistribution: Array<{
+    key: string;
+    label: string;
+    count: number;
+    percentage: number;
+    color: string;
+  }>;
+
+  securityWarningsLast7Days: number;
+  topWarningExamTitle: string | null;
+  upcomingExamsNext7Days: number;
+  nextUpcomingExamTitle: string | null;
+  generatedAt: string;
+}
+
 export const resultApi = {
+  async getAdminDashboardStats(months: 6 | 12 = 12): Promise<ApiResponse<AdminDashboardStats>> {
+    const response = await apiClient.get<ApiResponse<AdminDashboardStats>>(
+      "/results/dashboard-stats",
+      { params: { months } }
+    );
+    return response.data;
+  },
+
   /**
    * Fetch live statistics and recent examinations for instructor dashboard.
    */
