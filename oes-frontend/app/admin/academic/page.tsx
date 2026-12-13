@@ -494,14 +494,24 @@ export default function AdminAcademicHubPage() {
     fetchProgramScopedOfferings(selectedProgramId);
   }, [selectedProgramId, fetchProgramScopedOfferings]);
 
-  // Auto-select the first Course Assignment in the current (program, semester, department)
+  // Never auto-select a Course Assignment; only clear it if upstream drill-down selection changes or disappears
   useEffect(() => {
-    if (!selectedProgramId || loadingOfferings) return;
-    setSelectedOfferingId((prev) => {
-      if (prev && termOfferings.some((o) => o.id === prev)) return prev;
-      return termOfferings.length > 0 ? termOfferings[0].id : null;
-    });
-  }, [selectedProgramId, selectedSemesterId, selectedDepartmentId, termOfferings, loadingOfferings]);
+    if (!selectedProgramId || !selectedSemesterId || !selectedDepartmentId || !selectedYearLevel) {
+      setSelectedOfferingId(null);
+      return;
+    }
+    if (loadingOfferings) return;
+    setSelectedOfferingId((prev) =>
+      prev && termOfferings.some((o) => o.id === prev) ? prev : null
+    );
+  }, [
+    selectedProgramId,
+    selectedSemesterId,
+    selectedDepartmentId,
+    selectedYearLevel,
+    termOfferings,
+    loadingOfferings,
+  ]);
 
   // Fetch backend-scoped Students & Faculty whenever Program, Department, or Course Assignment changes
   const fetchScopedRecords = useCallback(
@@ -1803,72 +1813,7 @@ export default function AdminAcademicHubPage() {
             ) : !selectedSemester ? (
               <div className="space-y-5 animate-in fade-in duration-200">
                 {/* LEVEL 1: Selected Degree Program Header + Academic Years & Semesters */}
-                <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                          {selectedProgram.code}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                            selectedProgram.isActive
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-slate-100 text-slate-600 border border-slate-200"
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              selectedProgram.isActive ? "bg-emerald-500" : "bg-slate-400"
-                            }`}
-                          />
-                          {selectedProgram.isActive ? "Active" : "Inactive"}
-                        </span>
-                      </div>
-
-                      <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-2">
-                        {selectedProgram.name}
-                      </h1>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {selectedProgramDepartments.length > 0
-                          ? `${selectedProgramDepartments.length} ${
-                              selectedProgramDepartments.length === 1 ? "Department" : "Departments"
-                            }: ${selectedProgramDepartments.map((d) => d.code).join(", ")}`
-                          : "No departments created inside this program yet"}{" "}
-                        &middot; {formatDegreeType(selectedProgram.degreeType)} &middot;{" "}
-                        {selectedProgram.durationYears}{" "}
-                        {selectedProgram.durationYears === 1 ? "Year" : "Years"} Duration
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => openEditProgramModal(selectedProgram)}
-                        className="bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 font-semibold text-xs h-9 gap-1.5"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        Edit Program
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => handleToggleProgramStatus(selectedProgram)}
-                        disabled={submitting}
-                        className={`bg-white font-semibold text-xs h-9 gap-1.5 ${
-                          selectedProgram.isActive
-                            ? "border-red-200 text-red-700 hover:bg-red-50 hover:border-red-300"
-                            : "border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300"
-                        }`}
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        {selectedProgram.isActive ? "Deactivate" : "Activate"}
-                      </Button>
-                    </div>
-                  </div>
-                </section>
-
+                
                 {/* Academic Year & Semester Picker */}
                 <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1876,9 +1821,6 @@ export default function AdminAcademicHubPage() {
                         <h2 className="text-base font-bold text-slate-900">
                           2. Select Year &amp; Semester
                         </h2>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Choose an academic year and semester in {selectedProgram.name} to view its courses
-                        </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <FullScreenToggleButton
@@ -2029,12 +1971,6 @@ export default function AdminAcademicHubPage() {
                         <h2 className="text-base font-bold text-slate-900">
                           3. Select Department
                         </h2>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Choose a department in {selectedProgram.name} to view its courses for{" "}
-                          {selectedSemester
-                            ? `${selectedSemester.academicYearName || ""} · ${selectedSemester.name}`
-                            : "the selected term"}
-                        </p>
                       </div>
                       <Link
                         href="/admin/departments"
@@ -2126,9 +2062,6 @@ export default function AdminAcademicHubPage() {
                         <h2 className="text-base font-bold text-slate-900">
                           4. Select Student Year Level — {selectedDepartment.name}
                         </h2>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Choose a study year ({selectedProgram.code} · {selectedSemester?.academicYearName || ""} · {selectedSemester?.name || ""}) to view its courses and matching students
-                        </p>
                       </div>
                       <Link
                         href="/admin/students"
@@ -2181,11 +2114,6 @@ export default function AdminAcademicHubPage() {
                             ? ` (${selectedSemester.academicYearName || ""} · ${selectedSemester.name})`
                             : ""}
                         </h2>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {selectedDepartment
-                            ? `Year ${selectedYearLevel || 1} courses in ${selectedDepartment.name} (${selectedProgram.code}) for ${selectedSemester?.name || "this term"}`
-                            : `Select a department in ${selectedProgram.name} to view its courses`}
-                        </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <FullScreenToggleButton
@@ -2355,9 +2283,8 @@ export default function AdminAcademicHubPage() {
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span className="font-semibold text-slate-700">
-                            6. Showing Students &amp; Instructors for:
+                            Showing Students &amp; Instructors for:
                           </span>
-                          <span className="font-semibold text-blue-700">{scopeBreadcrumb}</span>
                         </div>
                         <div className="text-xs text-slate-600 font-medium mt-1 flex flex-wrap items-center gap-3">
                           <span>
@@ -2443,17 +2370,6 @@ export default function AdminAcademicHubPage() {
                                 ? `Enrolled Students — ${selectedOffering.courseCode}`
                                 : `Program Students — ${selectedProgram.code}`}
                             </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              {selectedOffering
-                                ? `Students enrolled in ${selectedOffering.courseCode} (${selectedProgram.name}, ${selectedSemester?.academicYearName || ""} · ${selectedSemester?.name || ""})`
-                                : `Students registered in ${selectedProgram.name}`}
-                            </p>
-                            <StudentScopeBadges
-                              program={selectedProgram}
-                              semester={selectedSemester}
-                              department={selectedDepartment}
-                              offering={selectedOffering}
-                            />
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
@@ -2767,11 +2683,6 @@ export default function AdminAcademicHubPage() {
                                 ? `Assigned Faculty — ${selectedOffering.courseCode}`
                                 : `Department & Program Faculty — ${selectedProgram.code}`}
                             </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              {selectedOffering
-                                ? `Instructor assigned to ${selectedOffering.courseCode} (Section ${selectedOffering.section})`
-                                : `Teaching faculty associated with ${selectedProgram.name}`}
-                            </p>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">

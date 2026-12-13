@@ -401,8 +401,6 @@ export default function DepartmentsPage() {
                   </span>
                 ) : (
                   <>
-                    <Plus className="w-3 h-3 text-slate-400" />
-                    Add filter
                   </>
                 )}
               </button>

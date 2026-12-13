@@ -42,10 +42,9 @@ export function Sidebar() {
 
   const adminNav: NavItem[] = [
     { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, group: "Overview" },
-    { label: "Departments", href: "/admin/departments", icon: Building2, group: "Academic Structure" },
     { label: "Degree Programs & Hub", href: "/admin/academic", icon: GraduationCap, group: "Academic Structure" },
-    { label: "Course Catalog", href: "/admin/courses", icon: BookOpen, group: "Courses & Assignments" },
-    { label: "Course Assignments", href: "/admin/enrollments", icon: UserCheck, group: "Courses & Assignments" },
+    { label: "Departments", href: "/admin/departments", icon: Building2, group: "Department & Courses" },
+    { label: "Course Catalog", href: "/admin/courses", icon: BookOpen, group: "Department & Courses" },
     { label: "Students", href: "/admin/students", icon: GraduationCap, group: "People & Enrollment" },
     { label: "Instructors", href: "/admin/instructors", icon: BookOpen, group: "People & Enrollment" },
     { label: "User Accounts", href: "/admin/users", icon: Users, group: "People & Enrollment" },

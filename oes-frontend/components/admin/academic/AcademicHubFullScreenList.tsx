@@ -162,10 +162,7 @@ export function AcademicHubFullScreenList({
                 <Layers className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-slate-900">Degree Programs (Full Screen)</h1>
-                <p className="text-xs text-slate-500">
-                  Manage college degree programs and select a program to open in Academic Hub
-                </p>
+                <h1 className="text-xl font-bold text-slate-900">Degree Programs</h1>
               </div>
             </div>
 
@@ -286,13 +283,8 @@ export function AcademicHubFullScreenList({
               </div>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Academic Years &amp; Semesters (Full Screen)
+                  Academic Years &amp; Semesters
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {selectedProgram
-                    ? `Course counts scoped to ${selectedProgram.code} — ${selectedProgram.name}`
-                    : "All Academic Years & Semesters"}
-                </p>
               </div>
             </div>
 
@@ -385,14 +377,8 @@ export function AcademicHubFullScreenList({
               </div>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Course Assignments (Full Screen)
+                  Course Assignments
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {selectedProgram?.name}
-                  {selectedSemester
-                    ? ` → ${selectedSemester.academicYearName || ""} · ${selectedSemester.name}`
-                    : ""}
-                </p>
               </div>
             </div>
 
@@ -521,20 +507,9 @@ export function AcademicHubFullScreenList({
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
                   {selectedOffering
-                    ? `Enrolled Students — ${selectedOffering.courseCode} (Full Screen)`
-                    : `Program Students — ${selectedProgram?.code || ""} (Full Screen)`}
+                    ? `Enrolled Students — ${selectedOffering.courseCode}`
+                    : `Program Students — ${selectedProgram?.code || ""}`}
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {selectedOffering
-                    ? `${selectedProgram?.name} → ${selectedSemester?.name || ""} → ${selectedOffering.courseName} (Section ${selectedOffering.section})`
-                    : `Students registered in ${selectedProgram?.name}`}
-                </p>
-                <StudentScopeBadges
-                  program={selectedProgram}
-                  semester={selectedSemester}
-                  department={selectedDepartment}
-                  offering={selectedOffering}
-                />
               </div>
             </div>
 
@@ -710,8 +685,8 @@ export function AcademicHubFullScreenList({
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
                   {selectedOffering
-                    ? `Assigned Faculty — ${selectedOffering.courseCode} (Full Screen)`
-                    : `Program Faculty — ${selectedProgram?.code || ""} (Full Screen)`}
+                    ? `Assigned Faculty — ${selectedOffering.courseCode}`
+                    : `Program Faculty — ${selectedProgram?.code || ""}`}
                 </h1>
                 <p className="text-xs text-slate-500">
                   {selectedOffering

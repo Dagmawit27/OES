@@ -8,10 +8,12 @@ import {
   List,
   Search,
   SlidersHorizontal,
-  Settings2,
   MoreHorizontal,
   Download,
   ChevronDown,
+  ChevronRight,
+  Printer,
+  Check,
   X,
 } from "lucide-react";
 
@@ -31,8 +33,6 @@ interface AdminPageToolbarProps {
 }
 
 export function AdminPageToolbar({
-  title,
-  subtitle,
   searchValue,
   onSearchChange,
   searchPlaceholder = "Search...",
@@ -44,155 +44,181 @@ export function AdminPageToolbar({
   extraActions,
   filterChips,
 }: AdminPageToolbarProps) {
-  const [showSearchInput, setShowSearchInput] = useState(Boolean(searchValue));
-  const [showCustomizeNotice, setShowCustomizeNotice] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showViewSubmenu, setShowViewSubmenu] = useState(false);
+
+  const viewOptions: Array<{
+    key: "table" | "list" | "board";
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    { key: "table", label: "Table", icon: <TableIcon className="w-3.5 h-3.5" /> },
+    { key: "list", label: "List", icon: <List className="w-3.5 h-3.5" /> },
+    { key: "board", label: "Board", icon: <Kanban className="w-3.5 h-3.5" /> },
+  ];
+
+  const closeMenus = () => {
+    setShowMoreMenu(false);
+    setShowViewSubmenu(false);
+  };
 
   return (
     <div className="space-y-4">
-
       {/* Primary Toolbar Row */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-        {/* Left: View Mode Tabs */}
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100/80 rounded-xl border border-slate-200/60 self-start">
-          <button
-            type="button"
-            onClick={() => onViewModeChange?.("table")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              viewMode === "table"
-                ? "bg-white text-slate-900 shadow-xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-            }`}
-          >
-            <TableIcon className="w-3.5 h-3.5 text-slate-600" />
-            Table
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewModeChange?.("board")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              viewMode === "board"
-                ? "bg-white text-slate-900 shadow-xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-            }`}
-          >
-            <Kanban className="w-3.5 h-3.5 text-slate-500" />
-            Board
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewModeChange?.("list")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              viewMode === "list"
-                ? "bg-white text-slate-900 shadow-xs border border-slate-200/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
-            }`}
-          >
-            <List className="w-3.5 h-3.5 text-slate-500" />
-            List
-          </button>
+        {/* Left: Search Input */}
+        <div className="relative flex items-center w-full md:w-72">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+          <input
+            type="text"
+            placeholder={searchPlaceholder}
+            value={searchValue}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="h-8 w-full pl-8 pr-7 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all shadow-2xs"
+          />
+          {searchValue && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              className="absolute right-2.5 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
-        {/* Right: Actions Toolbar */}
-        <div className="flex items-center flex-wrap gap-2">
-          {/* Search Bar / Trigger */}
-          <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
-            <input
-              type="text"
-              placeholder={searchPlaceholder}
-              value={searchValue}
-              onChange={(e) => onSearchChange(e.target.value)}
-              className="h-8 pl-8 pr-7 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 w-36 sm:w-48 transition-all shadow-2xs"
-            />
-            {searchValue && (
-              <button
-                type="button"
-                onClick={() => onSearchChange("")}
-                className="absolute right-2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+        {/* Right: Contextual Actions, 3-dot Menu & Primary Action */}
+        <div className="flex items-center flex-wrap gap-2 self-end md:self-auto">
+          {/* Contextual Corner Actions (Edit / Deactivate) */}
+          {extraActions}
 
-          {/* Hide button */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowCustomizeNotice(!showCustomizeNotice)}
-            className="h-8 px-2.5 text-xs text-slate-700 border-slate-200 hover:bg-slate-50 font-medium gap-1 shadow-2xs"
+          {/* 3-dot Options Menu (collapses on mouse leave) */}
+          <div
+            className="relative"
+            onMouseEnter={() => setShowMoreMenu(true)}
+            onMouseLeave={closeMenus}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-            Hide
-          </Button>
-
-          {/* Customize button */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowCustomizeNotice(!showCustomizeNotice)}
-            className="h-8 px-2.5 text-xs text-slate-700 border-slate-200 hover:bg-slate-50 font-medium gap-1 shadow-2xs"
-          >
-            <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-            Customize
-          </Button>
-
-          {/* More options button */}
-          <div className="relative">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setShowMoreMenu(!showMoreMenu)}
+              aria-label="More options"
+              onClick={() => {
+                setShowMoreMenu((prev) => !prev);
+                setShowViewSubmenu(false);
+              }}
               className="h-8 w-8 p-0 text-slate-600 border-slate-200 hover:bg-slate-50 shadow-2xs"
             >
               <MoreHorizontal className="w-4 h-4" />
             </Button>
+
             {showMoreMenu && (
-              <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30 text-xs text-slate-700">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onExport?.();
-                    setShowMoreMenu(false);
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
-                  Quick CSV Export
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.print();
-                    setShowMoreMenu(false);
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2"
-                >
-                  Print View
-                </button>
+              <div className="absolute right-0 top-full pt-1.5 z-30">
+                <div className="w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 text-xs text-slate-700 animate-in fade-in zoom-in-95 duration-150">
+                  {/* View -> Submenu Trigger */}
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setShowViewSubmenu(true)}
+                    onMouseLeave={() => setShowViewSubmenu(false)}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowViewSubmenu((prev) => !prev)}
+                      className={`w-full text-left px-3 py-2 flex items-center justify-between transition-colors ${
+                        showViewSubmenu
+                          ? "bg-blue-50/70 text-blue-700 font-medium"
+                          : "hover:bg-slate-50 text-slate-700"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <TableIcon className="w-3.5 h-3.5 text-slate-500" />
+                        View
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+
+                    {/* View Flyout Submenu (Table / List / Board) */}
+                    {showViewSubmenu && (
+                      <div className="absolute right-full top-0 pr-1.5 z-40">
+                        <div className="w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 text-xs text-slate-700 animate-in fade-in zoom-in-95 duration-150">
+                          {viewOptions.map((option) => {
+                            const active = viewMode === option.key;
+                            return (
+                              <button
+                                key={option.key}
+                                type="button"
+                                onClick={() => {
+                                  onViewModeChange?.(option.key);
+                                  closeMenus();
+                                }}
+                                className={`w-full text-left px-3 py-2 flex items-center justify-between transition-colors ${
+                                  active
+                                    ? "bg-blue-50 text-blue-700 font-semibold"
+                                    : "hover:bg-slate-50 text-slate-700"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className={active ? "text-blue-600" : "text-slate-500"}>
+                                    {option.icon}
+                                  </span>
+                                  {option.label}
+                                </span>
+                                {active && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {filterChips && (
+                    <button
+                      type="button"
+                      onMouseEnter={() => setShowViewSubmenu(false)}
+                      onClick={() => {
+                        setShowFilters((prev) => !prev);
+                        closeMenus();
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                      {showFilters ? "Hide Filters" : "Show Filters"}
+                    </button>
+                  )}
+
+                  {onExport && (
+                    <button
+                      type="button"
+                      onMouseEnter={() => setShowViewSubmenu(false)}
+                      onClick={() => {
+                        onExport();
+                        closeMenus();
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2"
+                    >
+                      <Download className="w-3.5 h-3.5 text-slate-500" />
+                      Export CSV
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onMouseEnter={() => setShowViewSubmenu(false)}
+                    onClick={() => {
+                      window.print();
+                      closeMenus();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-slate-500" />
+                    Print View
+                  </button>
+                </div>
               </div>
             )}
           </div>
-
-          {/* Contextual Corner Actions */}
-          {extraActions}
-
-          {/* Export Button */}
-          {onExport && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onExport}
-              className="h-8 px-3 text-xs font-medium text-slate-700 border-slate-200 hover:bg-slate-50 shadow-2xs"
-            >
-              Export
-            </Button>
-          )}
 
           {/* Primary Action Button (e.g. Add User ▾) */}
           <Button
@@ -208,7 +234,7 @@ export function AdminPageToolbar({
       </div>
 
       {/* Filter Row */}
-      {filterChips && (
+      {filterChips && showFilters && (
         <div className="flex items-center flex-wrap gap-2 pt-1">
           {filterChips}
         </div>
