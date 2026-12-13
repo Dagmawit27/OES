@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -16,25 +16,59 @@ import {
   Clock,
   FileSpreadsheet,
   Award,
-  BarChart3,
   LogOut,
-  UserCheck,
   CheckCircle2,
-  Bell,
   ClipboardCheck,
+  ChevronDown,
+  ChevronRight,
+  UserCheck,
 } from "lucide-react";
+
+interface NavChild {
+  label: string;
+  href: string;
+  roleQuery: string;
+}
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ElementType;
   group?: string;
+  children?: NavChild[];
 }
 
 export function Sidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { isCollapsed, toggleCollapse } = useSidebar();
+  const [openDropdown, setOpenDropdown] = useState<string | null>(
+    pathname.startsWith("/admin/users") ? "/admin/users" : null
+  );
+  const [activeUserRoleQuery, setActiveUserRoleQuery] = useState<string>("ROLE_STUDENT");
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      if (typeof window !== "undefined") {
+        const role = new URLSearchParams(window.location.search).get("role");
+        if (role === "ROLE_STUDENT" || role === "ROLE_INSTRUCTOR") {
+          setActiveUserRoleQuery(role);
+        }
+      }
+    };
+    const handleRoleEvent = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      if (custom.detail === "ROLE_STUDENT" || custom.detail === "ROLE_INSTRUCTOR") {
+        setActiveUserRoleQuery(custom.detail);
+      }
+    };
+    syncFromUrl();
+    if (pathname.startsWith("/admin/users")) {
+      setOpenDropdown("/admin/users");
+    }
+    window.addEventListener("oes-users-role-change", handleRoleEvent);
+    return () => window.removeEventListener("oes-users-role-change", handleRoleEvent);
+  }, [pathname]);
 
   if (!user) return null;
 
@@ -47,7 +81,16 @@ export function Sidebar() {
     { label: "Course Catalog", href: "/admin/courses", icon: BookOpen, group: "Department & Courses" },
     { label: "Students", href: "/admin/students", icon: GraduationCap, group: "People & Enrollment" },
     { label: "Instructors", href: "/admin/instructors", icon: BookOpen, group: "People & Enrollment" },
-    { label: "User Accounts", href: "/admin/users", icon: Users, group: "People & Enrollment" },
+    {
+      label: "User Accounts",
+      href: "/admin/users",
+      icon: Users,
+      group: "People & Enrollment",
+      children: [
+        { label: "Student", href: "/admin/users?role=ROLE_STUDENT", roleQuery: "ROLE_STUDENT" },
+        { label: "Instructor", href: "/admin/users?role=ROLE_INSTRUCTOR", roleQuery: "ROLE_INSTRUCTOR" },
+      ],
+    },
     { label: "Institutional Results", href: "/admin/results", icon: Award, group: "Governance & Results" },
   ];
 
@@ -134,6 +177,8 @@ export function Sidebar() {
           const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
           const prevGroup = idx > 0 ? currentNav[idx - 1].group : undefined;
           const showGroupHeader = !isCollapsed && item.group && item.group !== prevGroup;
+          const hasChildren = Boolean(item.children && item.children.length > 0);
+          const isExpanded = openDropdown === item.href;
 
           return (
             <React.Fragment key={item.href}>
@@ -142,27 +187,93 @@ export function Sidebar() {
                   {item.group}
                 </div>
               )}
-              <Link
-                href={item.href}
-                title={isCollapsed ? item.label : undefined}
-                className={cn(
-                  "flex items-center rounded-lg text-sm font-medium transition-all duration-150 group",
-                  isCollapsed
-                    ? "justify-center px-0 py-2.5"
-                    : "gap-3 px-3 py-2.5",
-                  isActive
-                    ? "bg-blue-50 text-blue-700 font-semibold border-l-4 border-blue-600 shadow-xs"
-                    : "text-slate-600 hover:bg-blue-50/70 hover:text-blue-700"
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110",
-                    isActive ? "text-blue-600" : "text-slate-400 group-hover:text-blue-600"
+              {hasChildren ? (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    title={isCollapsed ? item.label : undefined}
+                    onClick={() => {
+                      if (isCollapsed) {
+                        toggleCollapse();
+                        setOpenDropdown(item.href);
+                      } else {
+                        setOpenDropdown((prev) => (prev === item.href ? null : item.href));
+                      }
+                    }}
+                    className={cn(
+                      "w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150 group cursor-pointer",
+                      isCollapsed
+                        ? "justify-center px-0 py-2.5"
+                        : "justify-between px-3 py-2.5",
+                      isActive
+                        ? "bg-blue-50 text-blue-700 font-semibold border-l-4 border-blue-600 shadow-xs"
+                        : "text-slate-600 hover:bg-blue-50/70 hover:text-blue-700"
+                    )}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon
+                        className={cn(
+                          "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110",
+                          isActive ? "text-blue-600" : "text-slate-400 group-hover:text-blue-600"
+                        )}
+                      />
+                      {!isCollapsed && <span className="truncate">{item.label}</span>}
+                    </span>
+                    {!isCollapsed &&
+                      (isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ))}
+                  </button>
+
+                  {!isCollapsed && isExpanded && item.children && (
+                    <div className="ml-5 pl-3 border-l-2 border-blue-100 space-y-1 animate-in fade-in slide-in-from-top-1 duration-150">
+                      {item.children.map((child) => {
+                        const childActive = isActive && activeUserRoleQuery === child.roleQuery;
+                        return (
+                          <Link
+                            key={child.href}
+                            href={child.href}
+                            onClick={() => setActiveUserRoleQuery(child.roleQuery)}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                              childActive
+                                ? "bg-blue-600 text-white shadow-2xs font-semibold"
+                                : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                            )}
+                          >
+                            <UserCheck className={cn("w-3.5 h-3.5", childActive ? "text-white" : "text-blue-500")} />
+                            <span>{child.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
                   )}
-                />
-                {!isCollapsed && <span className="truncate">{item.label}</span>}
-              </Link>
+                </div>
+              ) : (
+                <Link
+                  href={item.href}
+                  title={isCollapsed ? item.label : undefined}
+                  className={cn(
+                    "flex items-center rounded-lg text-sm font-medium transition-all duration-150 group",
+                    isCollapsed
+                      ? "justify-center px-0 py-2.5"
+                      : "gap-3 px-3 py-2.5",
+                    isActive
+                      ? "bg-blue-50 text-blue-700 font-semibold border-l-4 border-blue-600 shadow-xs"
+                      : "text-slate-600 hover:bg-blue-50/70 hover:text-blue-700"
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110",
+                      isActive ? "text-blue-600" : "text-slate-400 group-hover:text-blue-600"
+                    )}
+                  />
+                  {!isCollapsed && <span className="truncate">{item.label}</span>}
+                </Link>
+              )}
             </React.Fragment>
           );
         })}

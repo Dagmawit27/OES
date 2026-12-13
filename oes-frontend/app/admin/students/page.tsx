@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
@@ -47,6 +48,7 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 
 export default function AdminStudentsPage() {
+  const router = useRouter();
   const [students, setStudents] = useState<Student[]>([]);
   const [studentUsers, setStudentUsers] = useState<User[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -802,11 +804,12 @@ export default function AdminStudentsPage() {
                       return (
                         <tr
                           key={st.id}
-                          className={`transition-colors ${
-                            isSelected ? "bg-blue-50/60" : "hover:bg-slate-50/70"
+                          onClick={() => router.push(`/admin/students/${st.id}`)}
+                          className={`transition-colors cursor-pointer ${
+                            isSelected ? "bg-blue-50/60" : "hover:bg-blue-50/40"
                           }`}
                         >
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -820,7 +823,6 @@ export default function AdminStudentsPage() {
                           </td>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-slate-900">{st.userFullName}</div>
-                            <div className="text-[11px] text-slate-500">{st.userEmail}</div>
                           </td>
                           <td className="py-3.5 px-4 font-medium text-slate-800">
                             {st.programCode ? `${st.programCode} · ` : ""}
@@ -873,7 +875,8 @@ export default function AdminStudentsPage() {
             {paginatedStudents.map((st) => (
               <div
                 key={st.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs hover:border-blue-300 transition-all space-y-2.5"
+                onClick={() => router.push(`/admin/students/${st.id}`)}
+                className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs hover:border-blue-400 hover:shadow-md transition-all space-y-2.5 cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded border border-blue-200">
@@ -885,7 +888,6 @@ export default function AdminStudentsPage() {
                 </div>
                 <div>
                   <div className="font-semibold text-slate-900 text-sm">{st.userFullName}</div>
-                  <div className="text-xs text-slate-500">{st.userEmail}</div>
                 </div>
                 <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-100">
                   <div>Program: {st.programName || "—"}</div>

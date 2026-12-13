@@ -113,6 +113,13 @@ public class StudentService {
     }
 
     @Transactional(readOnly = true)
+    public StudentDto getStudentById(Long id) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student", "id", id));
+        return StudentDto.fromEntity(student);
+    }
+
+    @Transactional(readOnly = true)
     public List<StudentDto> getStudentsByProgram(Long programId) {
         if (!programRepository.existsById(programId)) {
             throw new ResourceNotFoundException("Program", "id", programId);

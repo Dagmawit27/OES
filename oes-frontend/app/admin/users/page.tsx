@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { Suspense, useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,39 +15,58 @@ import {
   CheckCircle2,
   AlertCircle,
   Shield,
-  UserCheck,
   ShieldAlert,
   ChevronDown,
-  Plus,
   X,
   Pencil,
   PowerOff,
+  KeyRound,
+  Copy,
+  Check,
+  GraduationCap,
+  BookOpen,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { AdminPageToolbar } from "@/components/admin/AdminPageToolbar";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { exportToCsv } from "@/lib/utils/exportCsv";
+import { toast } from "sonner";
+
+type ManagedUserRole = "ROLE_STUDENT" | "ROLE_INSTRUCTOR";
+
+interface ResetPasswordResult {
+  userId: number;
+  email: string;
+  resetToDefault: boolean;
+  temporaryPassword?: string | null;
+}
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   const axiosErr = err as { response?: { data?: { message?: string } } };
   return axiosErr.response?.data?.message || fallback;
 }
 
-export default function UsersManagementPage() {
+function UsersManagementContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const roleParam = searchParams.get("role");
+  const initialRole: ManagedUserRole =
+    roleParam === "ROLE_INSTRUCTOR" ? "ROLE_INSTRUCTOR" : "ROLE_STUDENT";
+
+  const [activeRole, setActiveRole] = useState<ManagedUserRole>(initialRole);
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"table" | "board" | "list">("table");
 
-  // Selection
+  // Selection & Pagination
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-
-  // Pagination State - Default 20
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
 
-  // Create / Edit Modal State
+  // Create / Edit Modal State (Personal Info Only)
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [firstName, setFirstName] = useState("");
@@ -54,9 +74,16 @@ export default function UsersManagementPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
-  const [selectedRole, setSelectedRole] = useState<RoleName>("ROLE_STUDENT");
+  const [selectedRole, setSelectedRole] = useState<RoleName>(initialRole);
   const [isActive, setIsActive] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Reset Password Modal State
+  const [resetTarget, setResetTarget] = useState<User | null>(null);
+  const [customPassword, setCustomPassword] = useState("");
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
+  const [resetResult, setResetResult] = useState<ResetPasswordResult | null>(null);
+  const [copiedTemp, setCopiedTemp] = useState(false);
 
   // Deactivate Confirmation Modal State
   const [deactivateTargets, setDeactivateTargets] = useState<User[]>([]);
@@ -67,14 +94,33 @@ export default function UsersManagementPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  useEffect(() => {
+    const nextRole: ManagedUserRole =
+      roleParam === "ROLE_INSTRUCTOR" ? "ROLE_INSTRUCTOR" : "ROLE_STUDENT";
+    setActiveRole(nextRole);
+    setCurrentPage(1);
+    setSelectedIds([]);
+  }, [roleParam]);
+
+  const handleSwitchRole = (role: ManagedUserRole) => {
+    setActiveRole(role);
+    setCurrentPage(1);
+    setSelectedIds([]);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("oes-users-role-change", { detail: role }));
+    }
+    router.replace(`/admin/users?role=${role}`);
+  };
+
   const fetchUsers = useCallback(async () => {
     setIsLoading(true);
+    setPageError(null);
     try {
       const res = await apiClient.get<ApiResponse<{ content: User[] }>>("/users", {
         params: {
           search: search.trim() || undefined,
-          role: roleFilter || undefined,
-          size: 200, // Fetch up to 200 to allow smooth client-side pagination with 20/50 sizing
+          role: activeRole,
+          size: 500,
         },
       });
       if (res.data.success) {
@@ -83,12 +129,11 @@ export default function UsersManagementPage() {
         setSelectedIds((prev) => prev.filter((id) => fetched.some((u) => u.id === id)));
       }
     } catch (err) {
-      console.error(err);
-      setPageError(extractErrorMessage(err, "Failed to load users"));
+      setPageError(extractErrorMessage(err, "Failed to load personal user accounts"));
     } finally {
       setIsLoading(false);
     }
-  }, [search, roleFilter]);
+  }, [search, activeRole]);
 
   useEffect(() => {
     fetchUsers();
@@ -101,7 +146,7 @@ export default function UsersManagementPage() {
     setEmail("");
     setPassword("");
     setPhone("");
-    setSelectedRole("ROLE_STUDENT");
+    setSelectedRole(activeRole);
     setIsActive(true);
     setModalError(null);
     setShowModal(true);
@@ -114,7 +159,7 @@ export default function UsersManagementPage() {
     setEmail(user.email);
     setPassword("");
     setPhone(user.phone || "");
-    setSelectedRole(user.roles[0] || "ROLE_STUDENT");
+    setSelectedRole(user.roles[0] || activeRole);
     setIsActive(user.isActive);
     setModalError(null);
     setShowModal(true);
@@ -123,6 +168,14 @@ export default function UsersManagementPage() {
   const closeFormModal = () => {
     setShowModal(false);
     setEditingUser(null);
+    setModalError(null);
+  };
+
+  const openResetPasswordModal = (user: User) => {
+    setResetTarget(user);
+    setCustomPassword("");
+    setResetResult(null);
+    setCopiedTemp(false);
     setModalError(null);
   };
 
@@ -143,7 +196,7 @@ export default function UsersManagementPage() {
           roles: [selectedRole],
         });
         if (res.data.success) {
-          setSuccess(`User ${firstName.trim()} ${lastName.trim()} updated successfully.`);
+          setSuccess(`Account for ${firstName.trim()} ${lastName.trim()} updated successfully.`);
           closeFormModal();
           await fetchUsers();
         }
@@ -157,7 +210,7 @@ export default function UsersManagementPage() {
           roles: [selectedRole],
         });
         if (res.data.success) {
-          setSuccess(`User ${firstName.trim()} ${lastName.trim()} created successfully.`);
+          setSuccess(`Account for ${firstName.trim()} ${lastName.trim()} created successfully.`);
           closeFormModal();
           await fetchUsers();
         }
@@ -168,6 +221,35 @@ export default function UsersManagementPage() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleExecuteResetPassword = async (useDefault: boolean) => {
+    if (!resetTarget) return;
+    setModalError(null);
+    if (!useDefault && customPassword.trim().length < 6) {
+      setModalError("Custom password must be at least 6 characters long.");
+      return;
+    }
+
+    setIsResettingPassword(true);
+    try {
+      const res = await apiClient.patch<ApiResponse<ResetPasswordResult>>(
+        `/users/${resetTarget.id}/reset-password`,
+        useDefault ? { useDefault: true } : { useDefault: false, newPassword: customPassword.trim() }
+      );
+      if (res.data.success && res.data.data) {
+        setResetResult(res.data.data);
+        const msg = res.data.data.resetToDefault
+          ? `Password for ${resetTarget.firstName} ${resetTarget.lastName} reset to default (${res.data.data.temporaryPassword || "Examora@123"}).`
+          : `Custom password set for ${resetTarget.firstName} ${resetTarget.lastName}.`;
+        setSuccess(msg);
+        toast.success(msg);
+      }
+    } catch (err) {
+      setModalError(extractErrorMessage(err, "Failed to reset user password"));
+    } finally {
+      setIsResettingPassword(false);
     }
   };
 
@@ -200,14 +282,14 @@ export default function UsersManagementPage() {
     }
   };
 
-  // Filtered by search and status
   const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return users.filter((u) => {
       const matchesSearch =
-        search === "" ||
-        `${u.firstName} ${u.lastName}`.toLowerCase().includes(search.toLowerCase()) ||
-        u.email.toLowerCase().includes(search.toLowerCase()) ||
-        (u.phone && u.phone.includes(search));
+        !q ||
+        `${u.firstName} ${u.lastName}`.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.phone && u.phone.toLowerCase().includes(q));
 
       const matchesStatus =
         statusFilter === "" ||
@@ -218,7 +300,6 @@ export default function UsersManagementPage() {
     });
   }, [users, search, statusFilter]);
 
-  // Paginated slice
   const paginatedUsers = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
     return filteredUsers.slice(startIndex, startIndex + pageSize);
@@ -236,7 +317,6 @@ export default function UsersManagementPage() {
     [selectedUsers]
   );
 
-  // Toggle selection
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
       setSelectedIds(paginatedUsers.map((u) => u.id));
@@ -253,56 +333,58 @@ export default function UsersManagementPage() {
 
   const handleExport = () => {
     exportToCsv(
-      "users_export",
+      activeRole === "ROLE_INSTRUCTOR" ? "instructor_accounts_export" : "student_accounts_export",
       filteredUsers.map((u) => ({
         ID: u.id,
         Name: `${u.firstName} ${u.lastName}`,
         Email: u.email,
-        Phone: u.phone || "N/A",
-        Roles: u.roles.join(", "),
+        Phone: u.phone || "—",
+        AccountType: activeRole === "ROLE_INSTRUCTOR" ? "Instructor" : "Student",
         Status: u.isActive ? "Active" : "Disabled",
       })),
       [
-        { key: "ID", label: "ID" },
+        { key: "ID", label: "User ID" },
         { key: "Name", label: "Full Name" },
         { key: "Email", label: "Email Address" },
-        { key: "Phone", label: "Phone" },
-        { key: "Roles", label: "Assigned Roles" },
-        { key: "Status", label: "Account Status" },
+        { key: "Phone", label: "Phone Number" },
+        { key: "AccountType", label: "Account Type" },
+        { key: "Status", label: "Status" },
       ]
     );
   };
 
-  const getBadgeVariant = (roles: RoleName[]) => {
-    if (roles.includes("ROLE_ADMIN")) return "admin";
-    if (roles.includes("ROLE_EXAM_OFFICER")) return "officer";
-    if (roles.includes("ROLE_INSTRUCTOR")) return "instructor";
-    if (roles.includes("ROLE_STUDENT")) return "student";
-    return "secondary";
-  };
-
-  const formatRole = (roles: RoleName[]) => {
-    return roles.map((r) => r.replace("ROLE_", "")).join(", ");
-  };
-
   const cornerSelectionActions =
     selectedUsers.length > 0 ? (
-      <div className="inline-flex items-center gap-1.5 bg-blue-50/80 border border-blue-200 rounded-lg px-2 py-1">
+      <div className="inline-flex items-center gap-1.5 bg-blue-50/80 border border-blue-200 rounded-lg px-2 py-1 animate-in fade-in duration-150">
         <span className="text-[11px] font-semibold text-blue-800 px-1">
           {selectedUsers.length} selected
         </span>
         {selectedUsers.length === 1 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => openEditModal(selectedUsers[0])}
-            title="Edit selected user"
-            aria-label="Edit selected user"
-            className="h-7 w-7 p-0 bg-white border-blue-200 text-blue-700 hover:bg-blue-100"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openEditModal(selectedUsers[0])}
+              title="Edit selected user"
+              aria-label="Edit selected user"
+              className="h-7 w-7 p-0 bg-white border-blue-200 text-blue-700 hover:bg-blue-100"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openResetPasswordModal(selectedUsers[0])}
+              title="Reset password or set default password"
+              aria-label="Reset password"
+              className="h-7 px-2 bg-white border-blue-200 text-blue-700 hover:bg-blue-100 gap-1 text-[11px] font-semibold"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Reset Password
+            </Button>
+          </>
         )}
         <Button
           type="button"
@@ -337,52 +419,70 @@ export default function UsersManagementPage() {
       </div>
     ) : null;
 
+  const isInstructorView = activeRole === "ROLE_INSTRUCTOR";
+
   return (
     <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
       <div className="space-y-5">
-        {/* Header and Controls Toolbar */}
+        {/* Top Role Switcher Header (Personal Info Only) */}
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+              <UsersIcon className="w-6 h-6 text-blue-600" />
+              User Accounts — {isInstructorView ? "Instructors" : "Students"}
+            </h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Personal account contact details, active status, and temporary/default password management.
+            </p>
+          </div>
+
+          {/* 2-Option Segmented Toggle: Student / Instructor */}
+          <div className="inline-flex items-center p-1 bg-slate-100 border border-slate-200 rounded-xl self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => handleSwitchRole("ROLE_STUDENT")}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeRole === "ROLE_STUDENT"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Student Accounts
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchRole("ROLE_INSTRUCTOR")}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeRole === "ROLE_INSTRUCTOR"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Instructor Accounts
+            </button>
+          </div>
+        </div>
+
+        {/* Controls Toolbar */}
         <AdminPageToolbar
           title="Users"
-          subtitle="Manage your team members and their account permissions here."
+          subtitle="Manage personal accounts and passwords"
           searchValue={search}
           onSearchChange={(val) => {
             setSearch(val);
             setCurrentPage(1);
           }}
-          searchPlaceholder="Search users..."
+          searchPlaceholder={`Search ${isInstructorView ? "instructors" : "students"} by name, email, or phone...`}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
-          primaryActionLabel="Add User"
+          primaryActionLabel={isInstructorView ? "Add Instructor Account" : "Add Student Account"}
           onPrimaryAction={openCreateModal}
           onExport={handleExport}
           extraActions={cornerSelectionActions}
           filterChips={
             <>
-              {/* Role Filter Pill */}
-              <div className="relative inline-flex items-center">
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
-                  <UserCheck className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Role:</span>
-                  <select
-                    value={roleFilter}
-                    onChange={(e) => {
-                      setRoleFilter(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Filter users by role"
-                    className="bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer pr-1"
-                  >
-                    <option value="">All Roles</option>
-                    <option value="ROLE_ADMIN">Administrator</option>
-                    <option value="ROLE_EXAM_OFFICER">Exam Officer</option>
-                    <option value="ROLE_INSTRUCTOR">Instructor</option>
-                    <option value="ROLE_STUDENT">Student</option>
-                  </select>
-                  <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
-                </div>
-              </div>
-
-              {/* Status Filter Pill */}
               <div className="relative inline-flex items-center">
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-800 shadow-2xs hover:border-slate-300 transition-colors">
                   <ShieldAlert className="w-3.5 h-3.5 text-slate-600" />
@@ -404,30 +504,19 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              {/* Reset Filter */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (roleFilter || statusFilter || search) {
-                    setRoleFilter("");
+              {(statusFilter || search) && (
+                <button
+                  type="button"
+                  onClick={() => {
                     setStatusFilter("");
                     setSearch("");
                     setCurrentPage(1);
-                  }
-                }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1"
-              >
-                {roleFilter || statusFilter || search ? (
-                  <span className="flex items-center gap-1 text-red-600 font-semibold">
-                    <X className="w-3 h-3" /> Reset Filters
-                  </span>
-                ) : (
-                  <>
-                    <Plus className="w-3 h-3 text-slate-400" />
-                    Add filter
-                  </>
-                )}
-              </button>
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-800 px-2 py-1"
+                >
+                  <X className="w-3 h-3" /> Reset Filters
+                </button>
+              )}
             </>
           }
         />
@@ -446,20 +535,21 @@ export default function UsersManagementPage() {
           </Alert>
         )}
 
-        {/* View Mode Switching: Table, Board, List */}
+        {/* View Modes: Table / Board / List (Personal Info Only) */}
         {viewMode === "table" ? (
-          /* White Background Table Container */
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             {isLoading ? (
               <div className="py-20 text-center text-sm font-medium text-slate-600">
-                Loading accounts...
+                Loading {isInstructorView ? "instructor" : "student"} accounts...
               </div>
             ) : filteredUsers.length === 0 ? (
               <div className="py-20 text-center">
                 <UsersIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <h3 className="text-sm font-semibold text-slate-800">No users found</h3>
+                <h3 className="text-sm font-semibold text-slate-800">
+                  No {isInstructorView ? "instructor" : "student"} accounts found
+                </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Try adjusting your search query or filters.
+                  Try adjusting your search query or status filter.
                 </p>
               </div>
             ) : (
@@ -479,11 +569,10 @@ export default function UsersManagementPage() {
                           className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                         />
                       </th>
-                      <th className="py-3 px-4">User</th>
+                      <th className="py-3 px-4">Full Name</th>
                       <th className="py-3 px-4">Email Address</th>
-                      <th className="py-3 px-4">Phone</th>
-                      <th className="py-3 px-4">Role</th>
-                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Phone Number</th>
+                      <th className="py-3 px-4">Account Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -497,10 +586,7 @@ export default function UsersManagementPage() {
                             isSelected ? "bg-blue-50/50" : "bg-white"
                           }`}
                         >
-                          <td
-                            className="py-3 px-4 w-10"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                          <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               aria-label={`Select ${u.firstName} ${u.lastName}`}
@@ -510,7 +596,7 @@ export default function UsersManagementPage() {
                             />
                           </td>
                           <td className="py-3 px-4 font-semibold text-slate-900 flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 text-slate-800 flex items-center justify-center text-xs font-bold shrink-0">
+                            <div className="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
                               {u.firstName.charAt(0)}
                               {u.lastName.charAt(0)}
                             </div>
@@ -519,20 +605,13 @@ export default function UsersManagementPage() {
                                 {u.firstName} {u.lastName}
                               </div>
                               <div className="text-[11px] text-slate-500 font-normal">
-                                ID: #{u.id}
+                                Account #{u.id}
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-slate-700 font-mono text-[11px] font-normal">
-                            {u.email}
-                          </td>
-                          <td className="py-3 px-4 text-slate-700 text-sm font-medium">
-                            {u.phone || "—"}
-                          </td>
-                          <td className="py-3 px-4">
-                            <Badge variant={getBadgeVariant(u.roles)} className="font-semibold text-[11px]">
-                              {formatRole(u.roles)}
-                            </Badge>
+                          <td className="py-3 px-4 text-slate-700 font-mono text-xs">{u.email}</td>
+                          <td className="py-3 px-4 text-slate-700 text-sm">
+                            {u.phone || <span className="text-slate-400">Not set</span>}
                           </td>
                           <td className="py-3 px-4">
                             <Badge
@@ -550,7 +629,6 @@ export default function UsersManagementPage() {
               </div>
             )}
 
-            {/* Pagination Controls */}
             <AdminTablePagination
               currentPage={currentPage}
               totalPages={totalPages}
@@ -562,68 +640,56 @@ export default function UsersManagementPage() {
             />
           </div>
         ) : viewMode === "board" ? (
-          /* Kanban Board View */
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {(["ROLE_ADMIN", "ROLE_EXAM_OFFICER", "ROLE_INSTRUCTOR", "ROLE_STUDENT"] as RoleName[]).map(
-              (role) => {
-                const roleUsers = filteredUsers.filter((u) => u.roles.includes(role));
-                return (
-                  <div key={role} className="bg-slate-50/80 rounded-xl border border-slate-200 p-3 space-y-3">
-                    <div className="flex items-center justify-between font-semibold text-xs text-slate-800 pb-2 border-b border-slate-200">
-                      <span>{role.replace("ROLE_", "")}</span>
-                      <span className="w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-600 flex items-center justify-center text-[10px]">
-                        {roleUsers.length}
-                      </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paginatedUsers.map((u) => {
+              const isSelected = selectedIds.includes(u.id);
+              return (
+                <div
+                  key={u.id}
+                  onClick={() => handleToggleSelect(u.id)}
+                  className={`bg-white p-4 rounded-xl border shadow-2xs space-y-3 cursor-pointer transition-all ${
+                    isSelected
+                      ? "border-blue-400 ring-1 ring-blue-200 bg-blue-50/30"
+                      : "border-slate-200 hover:border-blue-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${u.firstName} ${u.lastName}`}
+                        checked={isSelected}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => handleToggleSelect(u.id)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                      />
+                      <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center">
+                        {u.firstName.charAt(0)}
+                        {u.lastName.charAt(0)}
+                      </div>
+                      <div className="font-semibold text-sm text-slate-900">
+                        {u.firstName} {u.lastName}
+                      </div>
                     </div>
-                    <div className="space-y-2">
-                      {roleUsers.map((u) => {
-                        const isSelected = selectedIds.includes(u.id);
-                        return (
-                          <div
-                            key={u.id}
-                            onClick={() => handleToggleSelect(u.id)}
-                            className={`bg-white p-3 rounded-lg border shadow-2xs space-y-2 cursor-pointer transition-colors ${
-                              isSelected
-                                ? "border-blue-400 ring-1 ring-blue-200 bg-blue-50/30"
-                                : "border-slate-200/80 hover:border-slate-300"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${u.firstName} ${u.lastName}`}
-                                checked={isSelected}
-                                onClick={(e) => e.stopPropagation()}
-                                onChange={() => handleToggleSelect(u.id)}
-                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
-                              />
-                              <div className="w-7 h-7 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">
-                                {u.firstName.charAt(0)}
-                                {u.lastName.charAt(0)}
-                              </div>
-                              <div className="overflow-hidden">
-                                <div className="text-xs font-semibold text-slate-900 truncate">
-                                  {u.firstName} {u.lastName}
-                                </div>
-                                <div className="text-[10px] text-slate-500 font-mono truncate">
-                                  {u.email}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {roleUsers.length === 0 && (
-                        <div className="py-6 text-center text-xs text-slate-400">No members</div>
-                      )}
+                    <Badge variant={u.isActive ? "success" : "secondary"}>
+                      {u.isActive ? "Active" : "Disabled"}
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-100">
+                    <div className="flex items-center gap-1.5 font-mono">
+                      <Mail className="w-3.5 h-3.5 text-slate-400" />
+                      {u.email}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      {u.phone || "No phone number"}
                     </div>
                   </div>
-                );
-              }
-            )}
+                </div>
+              );
+            })}
           </div>
         ) : (
-          /* Compact List View */
           <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
             {paginatedUsers.map((u) => {
               const isSelected = selectedIds.includes(u.id);
@@ -644,7 +710,7 @@ export default function UsersManagementPage() {
                       onChange={() => handleToggleSelect(u.id)}
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                     />
-                    <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-800 flex items-center justify-center text-xs font-bold">
+                    <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center text-xs font-bold">
                       {u.firstName.charAt(0)}
                       {u.lastName.charAt(0)}
                     </div>
@@ -652,15 +718,14 @@ export default function UsersManagementPage() {
                       <h4 className="text-sm font-semibold text-slate-900">
                         {u.firstName} {u.lastName}
                       </h4>
-                      <p className="text-[11px] text-slate-600 font-mono">{u.email}</p>
+                      <p className="text-xs text-slate-600 font-mono">
+                        {u.email} {u.phone ? `· ${u.phone}` : ""}
+                      </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Badge variant={getBadgeVariant(u.roles)}>{formatRole(u.roles)}</Badge>
-                    <Badge variant={u.isActive ? "success" : "secondary"}>
-                      {u.isActive ? "Active" : "Disabled"}
-                    </Badge>
-                  </div>
+                  <Badge variant={u.isActive ? "success" : "secondary"}>
+                    {u.isActive ? "Active" : "Disabled"}
+                  </Badge>
                 </div>
               );
             })}
@@ -683,7 +748,7 @@ export default function UsersManagementPage() {
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                   <Shield className="w-5 h-5 text-blue-600" />
-                  {editingUser ? "Update User Account" : "Provision User Account"}
+                  {editingUser ? "Edit Personal Account Info" : "Create Personal Account"}
                 </h3>
                 <button
                   type="button"
@@ -740,11 +805,6 @@ export default function UsersManagementPage() {
                     disabled={Boolean(editingUser)}
                     required
                   />
-                  {editingUser && (
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Email address cannot be changed after account creation.
-                    </p>
-                  )}
                 </div>
 
                 {!editingUser && (
@@ -775,7 +835,7 @@ export default function UsersManagementPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                      Assigned Role
+                      Account Type
                     </label>
                     <select
                       className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
@@ -784,53 +844,54 @@ export default function UsersManagementPage() {
                     >
                       <option value="ROLE_STUDENT">Student</option>
                       <option value="ROLE_INSTRUCTOR">Instructor</option>
-                      <option value="ROLE_EXAM_OFFICER">Exam Officer</option>
-                      <option value="ROLE_ADMIN">Administrator</option>
                     </select>
                   </div>
                 </div>
 
-                {!editingUser && selectedRole === "ROLE_STUDENT" && (
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-                    Creating a user here provisions login access. To register Student ID, Program, Department, Academic Year, Year Level, and Section in one step, use{" "}
-                    <Link href="/admin/students" className="font-semibold underline text-blue-700 hover:text-blue-900">
-                      Student Management (/admin/students)
-                    </Link>
-                    .
-                  </div>
-                )}
-
-                {!editingUser && selectedRole === "ROLE_INSTRUCTOR" && (
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-                    Creating a user here provisions login access. To assign Employee ID, Department, and Specialization together, use{" "}
-                    <Link href="/admin/instructors" className="font-semibold underline text-blue-700 hover:text-blue-900">
-                      Instructor Management (/admin/instructors)
-                    </Link>
-                    .
-                  </div>
-                )}
-
                 {editingUser && (
-                  <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={(e) => setIsActive(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
-                    <span className="text-sm font-medium text-slate-800">
-                      Account is Active
-                    </span>
-                  </label>
+                  <div className="flex items-center justify-between pt-1">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => setIsActive(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-slate-800">Account is Active</span>
+                    </label>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const target = editingUser;
+                        closeFormModal();
+                        openResetPasswordModal(target);
+                      }}
+                      className="text-xs text-blue-700 border-blue-200 hover:bg-blue-50 gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Reset / Default Password
+                    </Button>
+                  </div>
+                )}
+
+                {!editingUser && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                    Academic cohort/department assignments are managed in{" "}
+                    <Link
+                      href={selectedRole === "ROLE_INSTRUCTOR" ? "/admin/instructors" : "/admin/students"}
+                      className="font-semibold underline text-blue-700 hover:text-blue-900"
+                    >
+                      {selectedRole === "ROLE_INSTRUCTOR" ? "Instructors" : "Students"}
+                    </Link>
+                    .
+                  </div>
                 )}
 
                 <div className="flex items-center justify-end gap-3 pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={closeFormModal}
-                    disabled={isSubmitting}
-                  >
+                  <Button type="button" variant="outline" onClick={closeFormModal} disabled={isSubmitting}>
                     Cancel
                   </Button>
                   <Button
@@ -838,14 +899,166 @@ export default function UsersManagementPage() {
                     disabled={isSubmitting}
                     className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                   >
-                    {isSubmitting
-                      ? "Saving..."
-                      : editingUser
-                        ? "Save Changes"
-                        : "Provision Account"}
+                    {isSubmitting ? "Saving..." : editingUser ? "Save Changes" : "Create Account"}
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Reset Password & Default Password Modal */}
+        {resetTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">Reset User Password</h3>
+                    <p className="text-xs text-slate-500">
+                      {resetTarget.firstName} {resetTarget.lastName} · {resetTarget.email}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setResetTarget(null)}
+                  aria-label="Close modal"
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {modalError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="w-4 h-4" />
+                  <AlertDescription>{modalError}</AlertDescription>
+                </Alert>
+              )}
+
+              {resetResult ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                      Password Updated Successfully
+                    </div>
+                    {resetResult.resetToDefault && resetResult.temporaryPassword ? (
+                      <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-2">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">
+                            Default Password Assigned
+                          </span>
+                          <span className="font-mono font-bold text-sm text-slate-900">
+                            {resetResult.temporaryPassword}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(resetResult.temporaryPassword || "");
+                            setCopiedTemp(true);
+                          }}
+                          className="h-8 gap-1 text-xs"
+                        >
+                          {copiedTemp ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              Copy
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-emerald-800">
+                        The new custom password is active immediately and prior login sessions were revoked.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      onClick={() => setResetTarget(null)}
+                      className="bg-blue-600 hover:bg-blue-700 text-white"
+                    >
+                      Done
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Option 1: One-Click Default Password */}
+                  <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-3">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                        Option 1 — Assign Default Password
+                      </h4>
+                      <p className="text-xs text-slate-600 mt-1">
+                        Immediately resets the user&apos;s password to the institutional default{" "}
+                        <code className="px-1.5 py-0.5 rounded bg-white border border-blue-200 font-mono text-blue-800 font-semibold">
+                          Examora@123
+                        </code>{" "}
+                        and revokes active sessions.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => handleExecuteResetPassword(true)}
+                      disabled={isResettingPassword}
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-9"
+                    >
+                      {isResettingPassword ? "Resetting..." : "Set Default Password (Examora@123)"}
+                    </Button>
+                  </div>
+
+                  {/* Option 2: Set Custom Password */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        Option 2 — Set Custom Password
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-0.5">Minimum 6 characters.</p>
+                    </div>
+                    <Input
+                      type="password"
+                      placeholder="Enter new custom password..."
+                      value={customPassword}
+                      onChange={(e) => setCustomPassword(e.target.value)}
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setResetTarget(null)}
+                        disabled={isResettingPassword}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleExecuteResetPassword(false)}
+                        disabled={isResettingPassword || customPassword.trim().length < 6}
+                        className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                      >
+                        Apply Custom Password
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -870,11 +1083,6 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                Deactivated accounts cannot sign in and active refresh tokens are revoked. You
-                can reactivate an account later by editing it.
-              </p>
-
               <div className="flex items-center justify-end gap-3 pt-1">
                 <Button
                   type="button"
@@ -898,5 +1106,21 @@ export default function UsersManagementPage() {
         )}
       </div>
     </DashboardShell>
+  );
+}
+
+export default function UsersManagementPage() {
+  return (
+    <Suspense
+      fallback={
+        <DashboardShell allowedRoles={["ROLE_ADMIN"]}>
+          <div className="py-20 flex justify-center items-center">
+            <div className="w-8 h-8 rounded-full border-4 border-blue-600 border-t-transparent animate-spin" />
+          </div>
+        </DashboardShell>
+      }
+    >
+      <UsersManagementContent />
+    </Suspense>
   );
 }

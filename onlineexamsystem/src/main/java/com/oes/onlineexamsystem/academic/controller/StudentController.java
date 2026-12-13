@@ -57,6 +57,13 @@ public class StudentController {
         return ResponseEntity.ok(ApiResponse.success("Student retrieved successfully", student));
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<StudentDto>> getStudentById(@PathVariable Long id) {
+        StudentDto student = studentService.getStudentById(id);
+        return ResponseEntity.ok(ApiResponse.success("Student retrieved successfully", student));
+    }
+
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<StudentDto>> createStudent(@Valid @RequestBody StudentDto dto) {

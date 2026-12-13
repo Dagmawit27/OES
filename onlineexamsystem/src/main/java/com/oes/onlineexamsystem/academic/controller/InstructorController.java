@@ -38,6 +38,13 @@ public class InstructorController {
         return ResponseEntity.ok(ApiResponse.success("Instructor retrieved successfully", instructor));
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
+    public ResponseEntity<ApiResponse<InstructorDto>> getInstructorById(@PathVariable Long id) {
+        InstructorDto instructor = instructorService.getInstructorById(id);
+        return ResponseEntity.ok(ApiResponse.success("Instructor retrieved successfully", instructor));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<InstructorDto>> createInstructor(@Valid @RequestBody InstructorDto dto) {

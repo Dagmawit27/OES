@@ -3,6 +3,8 @@ package com.oes.onlineexamsystem.user.controller;
 import com.oes.onlineexamsystem.common.dto.ApiResponse;
 import com.oes.onlineexamsystem.common.dto.PagedResponse;
 import com.oes.onlineexamsystem.user.dto.CreateUserRequest;
+import com.oes.onlineexamsystem.user.dto.ResetPasswordRequest;
+import com.oes.onlineexamsystem.user.dto.ResetPasswordResponse;
 import com.oes.onlineexamsystem.user.dto.UpdateUserRequest;
 import com.oes.onlineexamsystem.user.dto.UserResponse;
 import com.oes.onlineexamsystem.user.entity.RoleName;
@@ -69,5 +71,17 @@ public class UserController {
     public ResponseEntity<ApiResponse<Void>> deactivateUser(@PathVariable Long id) {
         userService.deactivateUser(id);
         return ResponseEntity.ok(ApiResponse.success("User deactivated successfully", null));
+    }
+
+    @PatchMapping("/{id}/reset-password")
+    public ResponseEntity<ApiResponse<ResetPasswordResponse>> resetUserPassword(
+            @PathVariable Long id,
+            @RequestBody(required = false) ResetPasswordRequest request) {
+        ResetPasswordResponse response = userService.resetPassword(id, request);
+        return ResponseEntity.ok(ApiResponse.success(
+                response.isResetToDefault()
+                        ? "Password reset to default temporary password successfully"
+                        : "Password reset successfully",
+                response));
     }
 }

@@ -61,17 +61,7 @@ export default function InstructorCoursesPage() {
   return (
     <DashboardShell allowedRoles={["ROLE_INSTRUCTOR"]}>
       <div className="space-y-6">
-        {/* Page Header Banner */}
-        <div className="bg-white border border-slate-200/90 p-6 rounded-2xl text-slate-800 shadow-xs">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <BookOpen className="w-6 h-6 text-sky-600" />
-            My Course Assignments
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Course assignments you are instructing for the active academic semester with live student rosters
-          </p>
-        </div>
-
+        
         {isLoading ? (
           <div className="py-16 text-center text-sm text-slate-400">Loading assigned course assignments...</div>
         ) : offerings.length === 0 ? (

@@ -153,12 +153,14 @@ export const academicApi = {
   async getCourseOfferings(
     semesterId?: number,
     programId?: number,
-    departmentId?: number
+    departmentId?: number,
+    instructorId?: number
   ): Promise<ApiResponse<CourseOffering[]>> {
     const params: Record<string, number> = {};
     if (semesterId !== undefined) params.semesterId = semesterId;
     if (programId !== undefined) params.programId = programId;
     if (departmentId !== undefined) params.departmentId = departmentId;
+    if (instructorId !== undefined) params.instructorId = instructorId;
     const response = await apiClient.get<ApiResponse<CourseOffering[]>>("/course-offerings", {
       params,
     });
@@ -207,9 +209,16 @@ export const academicApi = {
   },
 
   // Enrollments
-  async getEnrollments(courseOfferingId?: number): Promise<ApiResponse<Enrollment[]>> {
+  async getEnrollments(
+    courseOfferingId?: number,
+    options?: { studentId?: number; activeOnly?: boolean }
+  ): Promise<ApiResponse<Enrollment[]>> {
+    const params: Record<string, number | boolean> = {};
+    if (courseOfferingId !== undefined) params.courseOfferingId = courseOfferingId;
+    if (options?.studentId !== undefined) params.studentId = options.studentId;
+    if (options?.activeOnly !== undefined) params.activeOnly = options.activeOnly;
     const response = await apiClient.get<ApiResponse<Enrollment[]>>("/enrollments", {
-      params: courseOfferingId ? { courseOfferingId } : {},
+      params,
     });
     return response.data;
   },
@@ -298,6 +307,11 @@ export const academicApi = {
     return response.data;
   },
 
+  async getStudentById(id: number): Promise<ApiResponse<Student>> {
+    const response = await apiClient.get<ApiResponse<Student>>(`/students/${id}`);
+    return response.data;
+  },
+
   async getMyStudentProfile(): Promise<ApiResponse<Student>> {
     const response = await apiClient.get<ApiResponse<Student>>("/students/my-profile");
     return response.data;
@@ -364,6 +378,11 @@ export const academicApi = {
     const response = await apiClient.get<ApiResponse<Instructor[]>>("/instructors", {
       params,
     });
+    return response.data;
+  },
+
+  async getInstructorById(id: number): Promise<ApiResponse<Instructor>> {
+    const response = await apiClient.get<ApiResponse<Instructor>>(`/instructors/${id}`);
     return response.data;
   },
 

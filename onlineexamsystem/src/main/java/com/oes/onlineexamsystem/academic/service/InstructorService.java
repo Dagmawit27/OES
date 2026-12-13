@@ -95,6 +95,13 @@ public class InstructorService {
     }
 
     @Transactional(readOnly = true)
+    public InstructorDto getInstructorById(Long id) {
+        Instructor instructor = instructorRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Instructor", "id", id));
+        return InstructorDto.fromEntity(instructor);
+    }
+
+    @Transactional(readOnly = true)
     @Cacheable(value = "instructorByUserId", key = "#userId")
     public InstructorDto getInstructorByUserId(Long userId) {
         Instructor instructor = instructorRepository.findByUserId(userId)

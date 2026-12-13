@@ -5,9 +5,12 @@ import com.oes.onlineexamsystem.auth.security.JwtTokenProvider;
 import com.oes.onlineexamsystem.auth.security.TokenBlacklistService;
 import com.oes.onlineexamsystem.auth.security.UserAuthCacheService;
 import com.oes.onlineexamsystem.common.dto.PagedResponse;
+import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.common.exception.DuplicateResourceException;
 import com.oes.onlineexamsystem.common.exception.ResourceNotFoundException;
 import com.oes.onlineexamsystem.user.dto.CreateUserRequest;
+import com.oes.onlineexamsystem.user.dto.ResetPasswordRequest;
+import com.oes.onlineexamsystem.user.dto.ResetPasswordResponse;
 import com.oes.onlineexamsystem.user.dto.UpdateUserRequest;
 import com.oes.onlineexamsystem.user.dto.UserResponse;
 import com.oes.onlineexamsystem.user.entity.Role;
@@ -32,6 +35,8 @@ import java.util.Set;
 
 @Service
 public class UserService {
+
+    public static final String DEFAULT_RESET_PASSWORD = "Examora@123";
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -192,5 +197,38 @@ public class UserService {
         refreshTokenRepository.revokeAllTokensByUserId(user.getId());
         userAuthCacheService.evictUserAuth(user.getId(), user.getEmail());
         tokenBlacklistService.revokeUserTokensIssuedBeforeNow(user.getId(), tokenProvider.getAccessTokenExpirationMs());
+    }
+
+    @Transactional
+    public ResetPasswordResponse resetPassword(Long id, ResetPasswordRequest request) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
+
+        boolean useDefault = request == null
+                || Boolean.TRUE.equals(request.getUseDefault())
+                || !StringUtils.hasText(request.getNewPassword());
+
+        String rawPassword;
+        if (useDefault) {
+            rawPassword = DEFAULT_RESET_PASSWORD;
+        } else {
+            rawPassword = request.getNewPassword().trim();
+            if (rawPassword.length() < 6) {
+                throw new BusinessRuleException("New password must be at least 6 characters long");
+            }
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(rawPassword));
+        userRepository.save(user);
+        refreshTokenRepository.revokeAllTokensByUserId(user.getId());
+        userAuthCacheService.evictUserAuth(user.getId(), user.getEmail());
+        tokenBlacklistService.revokeUserTokensIssuedBeforeNow(user.getId(), tokenProvider.getAccessTokenExpirationMs());
+
+        return ResetPasswordResponse.builder()
+                .userId(user.getId())
+                .email(user.getEmail())
+                .resetToDefault(useDefault)
+                .temporaryPassword(useDefault ? DEFAULT_RESET_PASSWORD : null)
+                .build();
     }
 }

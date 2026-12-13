@@ -32,10 +32,16 @@ public class CourseOfferingController {
     public ResponseEntity<ApiResponse<List<CourseOfferingDto>>> getAllOfferings(
             @RequestParam(required = false) Long semesterId,
             @RequestParam(required = false) Long programId,
-            @RequestParam(required = false) Long departmentId) {
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long instructorId) {
         List<CourseOfferingDto> offerings = (semesterId != null || programId != null || departmentId != null)
                 ? courseOfferingService.getScopedOfferings(programId, semesterId, departmentId)
                 : courseOfferingService.getAllOfferings();
+        if (instructorId != null) {
+            offerings = offerings.stream()
+                    .filter(o -> instructorId.equals(o.getInstructorId()))
+                    .toList();
+        }
         return ResponseEntity.ok(ApiResponse.success("Course assignments retrieved successfully", offerings));
     }
 

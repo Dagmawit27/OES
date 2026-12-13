@@ -81,6 +81,17 @@ public class EnrollmentService {
     }
 
     @Transactional(readOnly = true)
+    public List<EnrollmentDto> getEnrollmentsByStudentId(Long studentId, boolean activeOnly) {
+        if (!studentRepository.existsById(studentId)) {
+            throw new ResourceNotFoundException("Student", "id", studentId);
+        }
+        return enrollmentRepository.findByStudentId(studentId).stream()
+                .filter(e -> !activeOnly || e.getStatus() == EnrollmentStatus.ACTIVE)
+                .map(EnrollmentDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<EnrollmentDto> getEnrollmentsForInstructor(Long userId) {
         Instructor instructor = instructorRepository.findByUserId(userId).orElse(null);
         if (instructor == null) {

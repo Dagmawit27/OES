@@ -107,17 +107,22 @@ export interface QuestionGradingItem {
 export interface AttemptGrading {
   attemptId: number;
   examinationId: number;
-  examTitle: string;
+  examTitle?: string;
+  examinationTitle?: string;
   studentId: number;
   studentName: string;
-  registrationNumber: string;
-  attemptStatus: string;
+  registrationNumber?: string;
+  studentRegistrationNumber?: string;
+  attemptStatus?: string;
   resultId: number | null;
   gradingStatus: GradingStatus;
   publicationStatus: PublicationStatus;
-  earnedMarks: number | null;
+  earnedMarks?: number | null;
+  currentEarnedMarks?: number | null;
   totalMarks: number;
-  submittedAt: string | null;
+  submittedAt?: string | null;
+  gradedBy?: string | null;
+  gradedAt?: string | null;
   questions: QuestionGradingItem[];
 }
 

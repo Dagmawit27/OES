@@ -30,10 +30,16 @@ public class EnrollmentController {
     @PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
     public ResponseEntity<ApiResponse<List<EnrollmentDto>>> getAllEnrollments(
             @RequestParam(required = false) Long courseOfferingId,
+            @RequestParam(required = false) Long studentId,
             @RequestParam(required = false, defaultValue = "false") boolean activeOnly) {
-        List<EnrollmentDto> enrollments = courseOfferingId != null
-                ? enrollmentService.getEnrollmentsByOffering(courseOfferingId, activeOnly)
-                : enrollmentService.getAllEnrollments();
+        List<EnrollmentDto> enrollments;
+        if (courseOfferingId != null) {
+            enrollments = enrollmentService.getEnrollmentsByOffering(courseOfferingId, activeOnly);
+        } else if (studentId != null) {
+            enrollments = enrollmentService.getEnrollmentsByStudentId(studentId, activeOnly);
+        } else {
+            enrollments = enrollmentService.getAllEnrollments();
+        }
         return ResponseEntity.ok(ApiResponse.success("Enrollments retrieved successfully", enrollments));
     }
 
