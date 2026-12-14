@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -509,6 +509,7 @@ interface AssignmentModalProps {
   academicYears: AcademicYear[];
   semesters: Semester[];
   instructors: Instructor[];
+  availableSections?: string[];
   submitting: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -526,12 +527,11 @@ export function AssignmentModal({
   academicYears,
   semesters,
   instructors,
+  availableSections = [],
   submitting,
   onClose,
   onSubmit,
 }: AssignmentModalProps) {
-  if (!open) return null;
-
   const modalSemesters = form.academicYearId
     ? semesters.filter((s) => String(s.academicYearId) === form.academicYearId)
     : semesters;
@@ -548,22 +548,89 @@ export function AssignmentModal({
       ? courses.filter((c) => c.programId === selectedModalProgram.id)
       : courses;
 
-  const programDeptIds = new Set(
-    departments.filter((d) => d.programId === selectedModalProgram?.id).map((d) => d.id)
+  const selectedCourse =
+    scopedCourses.find((c) => c.id === form.courseId) ||
+    courses.find((c) => c.id === form.courseId) ||
+    null;
+
+  const targetDeptId = selectedCourse?.departmentId || selectedDeptObj?.id || null;
+  const programDeptIds = useMemo(
+    () =>
+      new Set(
+        departments
+          .filter((d) => d.programId === selectedModalProgram?.id)
+          .map((d) => d.id)
+      ),
+    [departments, selectedModalProgram?.id]
   );
-  const scopedInstructors = selectedDeptObj
-    ? instructors.filter((ins) => ins.departmentId === selectedDeptObj.id)
-    : selectedModalProgram && programDeptIds.size > 0
-      ? instructors.filter((ins) => programDeptIds.has(ins.departmentId))
-      : instructors;
-  const scopedInstructorIds = new Set(scopedInstructors.map((ins) => ins.id));
-  const otherInstructors = instructors.filter((ins) => !scopedInstructorIds.has(ins.id));
+
+  // Strictly only active instructors belonging to the same department and program
+  const validInstructors = useMemo(() => {
+    return instructors.filter((ins) => {
+      if (ins.isActive === false) return false;
+      if (targetDeptId && ins.departmentId !== targetDeptId) return false;
+      if (selectedModalProgram && ins.programId && ins.programId !== selectedModalProgram.id) {
+        return false;
+      }
+      if (!targetDeptId && selectedModalProgram && programDeptIds.size > 0) {
+        return programDeptIds.has(ins.departmentId);
+      }
+      return true;
+    });
+  }, [instructors, targetDeptId, selectedModalProgram, programDeptIds]);
+
+  const normalizedExistingSections = useMemo(() => {
+    const set = new Set<string>();
+    availableSections.forEach((sec) => {
+      const upper = sec.trim().toUpperCase();
+      if (upper && upper !== "ALL") set.add(upper);
+    });
+    if (set.size === 0) set.add("A");
+    return Array.from(set).sort();
+  }, [availableSections]);
+
+  const normalizedCurrentSection = (form.section || "A").trim().toUpperCase();
+  const isPresetSection =
+    normalizedCurrentSection === "ALL" ||
+    normalizedExistingSections.includes(normalizedCurrentSection);
+  const [customSectionMode, setCustomSectionMode] = useState(false);
+
+  // Keep studentYearLevel strictly synced to the chosen course's yearLevel & clear invalid instructor selections
+  useEffect(() => {
+    if (!open) return;
+    const expectedYear = selectedCourse?.yearLevel ? String(selectedCourse.yearLevel) : "";
+    const instructorStillValid =
+      form.instructorId === 0 || validInstructors.some((ins) => ins.id === form.instructorId);
+
+    if (
+      (expectedYear && form.studentYearLevel !== expectedYear) ||
+      !instructorStillValid
+    ) {
+      setForm((prev) => ({
+        ...prev,
+        studentYearLevel: expectedYear || prev.studentYearLevel,
+        instructorId: instructorStillValid ? prev.instructorId : 0,
+      }));
+    }
+  }, [open, selectedCourse?.yearLevel, form.studentYearLevel, form.instructorId, validInstructors, setForm]);
+
+  useEffect(() => {
+    if (open) {
+      setCustomSectionMode(!isPresetSection);
+    }
+  }, [open, isPresetSection]);
+
+  if (!open) return null;
+
+  const targetDeptObj =
+    departments.find((d) => d.id === targetDeptId) || selectedDeptObj || null;
+  const lockedYearLevel = selectedCourse?.yearLevel || (form.studentYearLevel ? Number(form.studentYearLevel) : 1);
 
   return (
     <ModalBackdrop maxWidth="max-w-lg">
       <ModalHeader
         title={editingOffering ? "Edit Course Assignment" : "Assign Course"}
-        subtitle="Connect a Course Catalog subject to a degree program, academic term, section, and instructor"
+        subtitle="Connect a Course Catalog subject to matching-year students, existing/all sections, and an instructor in the same program & department"
         onClose={onClose}
       />
 
@@ -604,9 +671,8 @@ export function AssignmentModal({
                 setForm({
                   ...form,
                   courseId: nextId,
-                  studentYearLevel: picked?.yearLevel
-                    ? String(picked.yearLevel)
-                    : form.studentYearLevel,
+                  studentYearLevel: String(picked?.yearLevel || 1),
+                  instructorId: 0,
                 });
               }}
               className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -633,10 +699,12 @@ export function AssignmentModal({
               const nextCourses = nextProgram
                 ? courses.filter((c) => c.programId === nextProgram.id)
                 : courses;
+              const nextFirst = nextCourses[0];
               setForm({
                 ...form,
                 programId: newProgId,
-                courseId: nextCourses[0]?.id || 0,
+                courseId: nextFirst?.id || 0,
+                studentYearLevel: nextFirst?.yearLevel ? String(nextFirst.yearLevel) : form.studentYearLevel,
                 instructorId: 0,
               });
             }}
@@ -704,75 +772,85 @@ export function AssignmentModal({
             <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
               Student Year Level
             </label>
-            <select
-              value={form.studentYearLevel}
-              onChange={(e) => setForm({ ...form, studentYearLevel: e.target.value })}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Year Levels</option>
-              <option value="1">Year 1</option>
-              <option value="2">Year 2</option>
-              <option value="3">Year 3</option>
-              <option value="4">Year 4</option>
-              <option value="5">Year 5</option>
-            </select>
+            <Input
+              readOnly
+              value={`Year ${lockedYearLevel} (Course Catalog Year)`}
+              className="bg-slate-50 border-slate-200 text-slate-800 font-semibold cursor-not-allowed"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Strictly locked to selected course&apos;s Year {lockedYearLevel}.
+            </p>
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
               Section
             </label>
-            <Input
-              required
-              value={form.section}
-              onChange={(e) => setForm({ ...form, section: e.target.value })}
-              className="bg-white border-slate-300 uppercase"
-            />
+            <select
+              value={customSectionMode ? "__CUSTOM__" : normalizedCurrentSection}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === "__CUSTOM__") {
+                  setCustomSectionMode(true);
+                  setForm({ ...form, section: "" });
+                } else {
+                  setCustomSectionMode(false);
+                  setForm({ ...form, section: val });
+                }
+              }}
+              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              required={!customSectionMode}
+            >
+              <option value="ALL">All Sections (ALL)</option>
+              {normalizedExistingSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  Section {sec}
+                </option>
+              ))}
+              <option value="__CUSTOM__">+ Custom Section...</option>
+            </select>
+            {customSectionMode && (
+              <Input
+                required
+                placeholder="e.g. D"
+                value={form.section}
+                onChange={(e) => setForm({ ...form, section: e.target.value.toUpperCase() })}
+                className="bg-white border-slate-300 uppercase mt-2"
+              />
+            )}
           </div>
         </div>
 
         <div>
           <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-            Assigned Instructor
+            Assigned Instructor ({targetDeptObj ? targetDeptObj.name : "Department"} Faculty)
           </label>
-          <select
-            value={form.instructorId || ""}
-            onChange={(e) =>
-              setForm({ ...form, instructorId: e.target.value ? Number(e.target.value) : 0 })
-            }
-            className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            required
-          >
-            {instructors.length === 0 ? (
-              <option value="">No faculty instructors registered</option>
-            ) : (
-              <>
-                <option value="">-- Select Instructor for This Course --</option>
-                {scopedInstructors.length > 0 && (
-                  <optgroup label="Department / Program Faculty">
-                    {scopedInstructors.map((ins) => (
-                      <option key={ins.id} value={ins.id}>
-                        {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {otherInstructors.length > 0 && (
-                  <optgroup
-                    label={
-                      scopedInstructors.length > 0 ? "Other Departments" : "All Registered Faculty"
-                    }
-                  >
-                    {otherInstructors.map((ins) => (
-                      <option key={ins.id} value={ins.id}>
-                        {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </>
-            )}
-          </select>
+          {validInstructors.length === 0 ? (
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              No active instructors belong to{" "}
+              <strong>{targetDeptObj?.name || "this department"}</strong>.{" "}
+              <Link href="/admin/instructors" className="underline font-semibold">
+                Register or assign an instructor to this department first
+              </Link>
+              .
+            </div>
+          ) : (
+            <select
+              value={form.instructorId || ""}
+              onChange={(e) =>
+                setForm({ ...form, instructorId: e.target.value ? Number(e.target.value) : 0 })
+              }
+              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              required
+            >
+              <option value="">-- Select Same-Department Instructor --</option>
+              {validInstructors.map((ins) => (
+                <option key={ins.id} value={ins.id}>
+                  {ins.userFullName} ({ins.employeeId}) — {ins.departmentName}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -812,7 +890,13 @@ export function AssignmentModal({
           </Button>
           <Button
             type="submit"
-            disabled={submitting || scopedCourses.length === 0 || !form.courseId}
+            disabled={
+              submitting ||
+              scopedCourses.length === 0 ||
+              !form.courseId ||
+              validInstructors.length === 0 ||
+              !form.instructorId
+            }
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
           >
             {submitting
@@ -885,7 +969,7 @@ export function AssignmentDetailsModal({
         <div>
           <span className="text-slate-400 uppercase font-semibold block">Section</span>
           <span className="text-slate-900 font-semibold mt-0.5 block">
-            Section {offering.section}
+            {offering.section === "ALL" ? "All Sections" : `Section ${offering.section}`}
           </span>
         </div>
         <div>

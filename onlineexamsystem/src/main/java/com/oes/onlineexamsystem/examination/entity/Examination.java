@@ -60,10 +60,6 @@ public class Examination {
     private Boolean randomizeOptions = false;
 
     @Builder.Default
-    @Column(name = "attempt_limit", nullable = false)
-    private Integer attemptLimit = 1;
-
-    @Builder.Default
     @Column(name = "negative_marking_enabled", nullable = false)
     private Boolean negativeMarkingEnabled = false;
 

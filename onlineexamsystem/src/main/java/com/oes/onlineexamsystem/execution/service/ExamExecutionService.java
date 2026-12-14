@@ -180,13 +180,12 @@ public class ExamExecutionService {
             return buildExecutionPayload(existing, exam, schedule, now);
         }
 
-        // Check if student already submitted or expired
+        // Check if student already submitted or finalized this examination
         long finishedAttempts = attemptRepository.countByStudentIdAndExaminationIdAndStatusIn(
                 student.getId(), exam.getId(), List.of(AttemptStatus.SUBMITTED, AttemptStatus.AUTO_SUBMITTED, AttemptStatus.EXPIRED)
         );
-        int maxAttempts = exam.getAttemptLimit() != null ? exam.getAttemptLimit() : 1;
-        if (finishedAttempts >= maxAttempts) {
-            throw new BusinessRuleException("You have already completed or finalized this examination (Attempt limit reached: " + maxAttempts + ").");
+        if (finishedAttempts > 0) {
+            throw new BusinessRuleException("You have already completed and submitted this examination.");
         }
 
         // Check start window boundary: Cannot start new attempt after startAccessEndsAt
@@ -624,7 +623,6 @@ public class ExamExecutionService {
                 .totalMarks(exam.getTotalMarks())
                 .passingMarks(exam.getPassingMarks())
                 .attemptNumber(attempt.getAttemptNumber())
-                .attemptLimit(exam.getAttemptLimit())
                 .status(attempt.getStatus())
                 .startedAt(attempt.getStartedAt())
                 .activeSince(attempt.getActiveSince())

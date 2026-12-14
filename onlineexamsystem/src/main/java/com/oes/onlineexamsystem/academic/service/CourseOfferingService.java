@@ -129,14 +129,60 @@ public class CourseOfferingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Program", "id", programId));
     }
 
-    private void validateCourseBelongsToProgramDepartment(Course course, Program program) {
-        var courseProgram = course.getDepartment() != null ? course.getDepartment().getProgram() : null;
+    private String normalizeSection(String section) {
+        String trimmed = section != null ? section.trim().toUpperCase() : "A";
+        if (trimmed.equals("ALL SECTIONS") || trimmed.equals("ALL_SECTIONS")) {
+            return "ALL";
+        }
+        return trimmed.isEmpty() ? "A" : trimmed;
+    }
+
+    private Integer validateCourseAssignmentRules(Course course,
+                                                  Program program,
+                                                  Instructor instructor,
+                                                  Integer requestedYearLevel) {
+        var courseDept = course.getDepartment();
+        var courseProgram = courseDept != null ? courseDept.getProgram() : null;
         if (program != null && courseProgram != null && !courseProgram.getId().equals(program.getId())) {
             throw new BusinessRuleException(
                     "Course '" + course.getCode() + "' belongs to program '" + courseProgram.getName()
                             + "' and cannot be assigned to program '" + program.getName() + "'"
             );
         }
+
+        Integer courseYearLevel = course.getYearLevel() != null ? course.getYearLevel() : 1;
+        if (requestedYearLevel != null && !courseYearLevel.equals(requestedYearLevel)) {
+            throw new BusinessRuleException(
+                    "Course '" + course.getCode() + "' is designated for Year " + courseYearLevel
+                            + " students and cannot be assigned to Year " + requestedYearLevel + " students."
+            );
+        }
+
+        var instructorDept = instructor.getDepartment();
+        if (instructorDept == null) {
+            throw new BusinessRuleException(
+                    "Instructor '" + instructor.getEmployeeId()
+                            + "' must be assigned to a department before course assignment."
+            );
+        }
+        if (courseDept != null && !courseDept.getId().equals(instructorDept.getId())) {
+            throw new BusinessRuleException(
+                    "Instructor '" + instructor.getUser().getFullName() + "' belongs to department '"
+                            + instructorDept.getName() + "' and cannot be assigned to course '"
+                            + course.getCode() + "' in department '" + courseDept.getName() + "'."
+            );
+        }
+        Program effectiveProgram = program != null ? program : courseProgram;
+        if (effectiveProgram != null && instructorDept.getProgram() != null
+                && !instructorDept.getProgram().getId().equals(effectiveProgram.getId())) {
+            throw new BusinessRuleException(
+                    "Instructor '" + instructor.getUser().getFullName() + "' belongs to program '"
+                            + instructorDept.getProgram().getName() + "' and cannot teach under '"
+                            + effectiveProgram.getName() + "'."
+            );
+        }
+
+        return courseYearLevel;
     }
 
     @Transactional
@@ -148,11 +194,11 @@ public class CourseOfferingService {
         @CacheEvict(value = "instructorsByScope", allEntries = true)
     })
     public CourseOfferingDto createOffering(CourseOfferingDto dto) {
-        String normalizedSection = dto.getSection().trim().toUpperCase();
+        String normalizedSection = normalizeSection(dto.getSection());
         if (courseOfferingRepository.existsByCourseIdAndSemesterIdAndSection(
                 dto.getCourseId(), dto.getSemesterId(), normalizedSection)) {
             throw new DuplicateResourceException("Course Assignment", "course, semester, and section",
-                    dto.getCourseId() + " in section " + dto.getSection());
+                    dto.getCourseId() + " in section " + normalizedSection);
         }
 
         Course course = courseRepository.findById(dto.getCourseId())
@@ -174,11 +220,8 @@ public class CourseOfferingService {
         }
 
         Program program = resolveProgram(dto.getProgramId());
-        validateCourseBelongsToProgramDepartment(course, program);
-
-        Integer effectiveYearLevel = dto.getStudentYearLevel() != null
-                ? dto.getStudentYearLevel()
-                : (course.getYearLevel() != null ? course.getYearLevel() : 1);
+        Integer effectiveYearLevel = validateCourseAssignmentRules(
+                course, program, instructor, dto.getStudentYearLevel());
 
         CourseOffering offering = CourseOffering.builder()
                 .course(course)
@@ -211,13 +254,13 @@ public class CourseOfferingService {
         CourseOffering offering = courseOfferingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Course Assignment", "id", id));
 
-        String normalizedSection = dto.getSection().trim().toUpperCase();
+        String normalizedSection = normalizeSection(dto.getSection());
         courseOfferingRepository.findByCourseIdAndSemesterIdAndSection(
                         dto.getCourseId(), dto.getSemesterId(), normalizedSection)
                 .filter(existing -> !existing.getId().equals(id))
                 .ifPresent(existing -> {
                     throw new DuplicateResourceException("Course Assignment", "course, semester, and section",
-                            dto.getCourseId() + " in section " + dto.getSection());
+                            dto.getCourseId() + " in section " + normalizedSection);
                 });
 
         Course course = courseRepository.findById(dto.getCourseId())
@@ -239,15 +282,14 @@ public class CourseOfferingService {
         }
 
         Program program = resolveProgram(dto.getProgramId());
-        validateCourseBelongsToProgramDepartment(course, program);
+        Integer effectiveYearLevel = validateCourseAssignmentRules(
+                course, program, instructor, dto.getStudentYearLevel());
 
         offering.setCourse(course);
         offering.setSemester(semester);
         offering.setInstructor(instructor);
         offering.setProgram(program);
-        offering.setStudentYearLevel(dto.getStudentYearLevel() != null
-                ? dto.getStudentYearLevel()
-                : (course.getYearLevel() != null ? course.getYearLevel() : offering.getStudentYearLevel()));
+        offering.setStudentYearLevel(effectiveYearLevel);
         offering.setSection(normalizedSection);
         if (dto.getMaxStudents() != null) {
             offering.setMaxStudents(dto.getMaxStudents());

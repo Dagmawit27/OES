@@ -47,10 +47,6 @@ public class CreateExaminationRequest {
     private Boolean randomizeOptions = false;
 
     @Builder.Default
-    @Min(value = 1, message = "Attempt limit must be at least 1")
-    private Integer attemptLimit = 1;
-
-    @Builder.Default
     private Boolean negativeMarkingEnabled = false;
 
     @Builder.Default

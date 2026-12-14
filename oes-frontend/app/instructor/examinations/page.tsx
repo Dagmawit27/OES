@@ -319,9 +319,6 @@ export default function ExaminationsListPage() {
                             <Clock className="h-3.5 w-3.5 text-slate-400" />
                             {exam.durationMinutes} mins
                           </div>
-                          <div className="text-[10px] text-slate-400">
-                            Limit: {exam.attemptLimit} {exam.attemptLimit === 1 ? "attempt" : "attempts"}
-                          </div>
                         </td>
 
                         <td className="py-3.5 px-4 whitespace-nowrap">

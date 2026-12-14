@@ -253,11 +253,7 @@ function ExamOfficerReviewContent() {
                 {exam.instructions || "Standard examination guidelines apply."}
               </pre>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-              <div>
-                <span className="text-slate-400 block text-[10px]">Attempt Limit</span>
-                <span className="font-medium text-slate-700">{exam.attemptLimit} Attempt(s)</span>
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
               <div>
                 <span className="text-slate-400 block text-[10px]">Randomize Questions</span>
                 <span className="font-medium text-slate-700">{exam.randomizeQuestions ? "Yes" : "No"}</span>

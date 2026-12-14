@@ -28,7 +28,6 @@ export interface CreateExaminationRequest {
   passingMarks: number;
   randomizeQuestions?: boolean;
   randomizeOptions?: boolean;
-  attemptLimit?: number;
   negativeMarkingEnabled?: boolean;
   negativeMarkValue?: number;
   questions: SelectedQuestionRequest[];
@@ -43,7 +42,6 @@ export interface UpdateExaminationRequest {
   passingMarks: number;
   randomizeQuestions?: boolean;
   randomizeOptions?: boolean;
-  attemptLimit?: number;
   negativeMarkingEnabled?: boolean;
   negativeMarkValue?: number;
   questions: SelectedQuestionRequest[];
@@ -113,7 +111,6 @@ export interface Examination {
   passingMarks: number;
   randomizeQuestions: boolean;
   randomizeOptions: boolean;
-  attemptLimit: number;
   negativeMarkingEnabled: boolean;
   negativeMarkValue: number;
 

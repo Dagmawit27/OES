@@ -74,7 +74,6 @@ class ExamIntegrationTest {
                 .passingMarks(BigDecimal.valueOf(2.50))
                 .randomizeQuestions(true)
                 .randomizeOptions(true)
-                .attemptLimit(1)
                 .negativeMarkingEnabled(false)
                 .questions(List.of(
                         SelectedQuestionRequest.builder().questionId(1L).questionOrder(1).marks(BigDecimal.valueOf(2.00)).build(),

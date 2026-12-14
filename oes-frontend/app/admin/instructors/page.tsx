@@ -66,6 +66,7 @@ export default function AdminInstructorsPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<number>(0);
+  const [modalProgramId, setModalProgramId] = useState<number | "">("");
   const [departmentId, setDepartmentId] = useState<number | "">("");
   const [employeeId, setEmployeeId] = useState("");
   const [specialization, setSpecialization] = useState("");
@@ -168,6 +169,11 @@ export default function AdminInstructorsPage() {
     );
   };
 
+  const modalDepartments = useMemo(() => {
+    if (!modalProgramId) return departments;
+    return departments.filter((d) => d.programId === Number(modalProgramId));
+  }, [departments, modalProgramId]);
+
   const openCreateModal = () => {
     setEditingInstructor(null);
     setCreateMode(unassignedInstructorUsers.length > 0 ? "existing_account" : "new_account");
@@ -177,7 +183,9 @@ export default function AdminInstructorsPage() {
     setPassword("");
     const firstUnassigned = unassignedInstructorUsers[0];
     setSelectedUserId(firstUnassigned?.id || 0);
-    setDepartmentId(departments[0]?.id || "");
+    const defaultDept = departments[0];
+    setModalProgramId(defaultDept?.programId || programs[0]?.id || "");
+    setDepartmentId(defaultDept?.id || "");
     setEmployeeId(firstUnassigned ? `INS-${String(firstUnassigned.id).padStart(3, "0")}` : "");
     setSpecialization("");
     setShowModal(true);
@@ -186,6 +194,8 @@ export default function AdminInstructorsPage() {
   const openEditModal = (instructor: Instructor) => {
     setEditingInstructor(instructor);
     setSelectedUserId(instructor.userId);
+    const dept = departments.find((d) => d.id === instructor.departmentId);
+    setModalProgramId(instructor.programId || dept?.programId || "");
     setDepartmentId(instructor.departmentId);
     setEmployeeId(instructor.employeeId);
     setSpecialization(instructor.specialization || "");
@@ -762,19 +772,32 @@ export default function AdminInstructorsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-                      Employee ID
+                      Degree Program
                     </label>
-                    <Input
-                      value={employeeId}
-                      onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
-                      placeholder="e.g. INS-005"
-                      className="font-mono uppercase"
+                    <select
+                      value={modalProgramId}
+                      onChange={(e) => {
+                        const nextProg = e.target.value ? Number(e.target.value) : "";
+                        setModalProgramId(nextProg);
+                        const matchingDepts = nextProg
+                          ? departments.filter((d) => d.programId === nextProg)
+                          : departments;
+                        setDepartmentId(matchingDepts[0]?.id || "");
+                      }}
+                      className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm"
                       required
-                    />
+                    >
+                      <option value="">Select Program</option>
+                      {programs.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
-                      Department
+                      Enrolled Department
                     </label>
                     <select
                       value={departmentId}
@@ -785,14 +808,29 @@ export default function AdminInstructorsPage() {
                       required
                     >
                       <option value="">Select Department</option>
-                      {departments.map((d) => (
+                      {modalDepartments.map((d) => (
                         <option key={d.id} value={d.id}>
-                          {d.programCode ? `${d.programCode} · ` : ""}
-                          {d.name}
+                          {d.code} — {d.name}
                         </option>
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 uppercase mb-1 block">
+                    Employee ID
+                  </label>
+                  <Input
+                    value={employeeId}
+                    onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
+                    placeholder="e.g. INS-005"
+                    className="font-mono uppercase"
+                    required
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Course assignment strictly restricts instructors to courses inside their enrolled Program &amp; Department.
+                  </p>
                 </div>
 
                 <div>

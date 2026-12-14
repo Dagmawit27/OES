@@ -218,8 +218,9 @@ export function ReviewCohortEnrollmentModal({
               {offering.courseName} &bull; {offering.programCode || offering.programName || "Program"} &bull;{" "}
               {offering.academicYearName ? `${offering.academicYearName} · ` : ""}
               {offering.semesterName} &bull;{" "}
-              {offering.studentYearLevel ? `Year ${offering.studentYearLevel}` : "All Years"} &bull; Section{" "}
-              {offering.section} &bull; Instructor: <strong>{offering.instructorName}</strong>
+              {offering.studentYearLevel ? `Year ${offering.studentYearLevel}` : "All Years"} &bull;{" "}
+              {offering.section === "ALL" ? "All Sections" : `Section ${offering.section}`} &bull; Instructor:{" "}
+              <strong>{offering.instructorName}</strong>
             </p>
           </div>
           <button

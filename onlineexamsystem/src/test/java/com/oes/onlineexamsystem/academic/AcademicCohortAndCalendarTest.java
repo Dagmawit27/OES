@@ -2,12 +2,16 @@ package com.oes.onlineexamsystem.academic;
 
 import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentRequest;
 import com.oes.onlineexamsystem.academic.dto.BulkEnrollmentResultDto;
+import com.oes.onlineexamsystem.academic.dto.CourseOfferingDto;
 import com.oes.onlineexamsystem.academic.dto.EligibleStudentDto;
+import com.oes.onlineexamsystem.academic.dto.EnrollmentDto;
 import com.oes.onlineexamsystem.academic.dto.SemesterDto;
 import com.oes.onlineexamsystem.academic.entity.*;
 import com.oes.onlineexamsystem.academic.repository.*;
 import com.oes.onlineexamsystem.academic.service.AcademicYearService;
+import com.oes.onlineexamsystem.academic.service.CourseOfferingService;
 import com.oes.onlineexamsystem.academic.service.EnrollmentService;
+import com.oes.onlineexamsystem.academic.service.InstructorService;
 import com.oes.onlineexamsystem.common.audit.AuditLogService;
 import com.oes.onlineexamsystem.common.exception.BusinessRuleException;
 import com.oes.onlineexamsystem.user.entity.User;
@@ -231,5 +235,111 @@ class AcademicCohortAndCalendarTest {
                 .build());
         assertEquals(1, result.getEnrolledCount());
         assertEquals(1, result.getFailedCount());
+    }
+
+    @Test
+    void courseAssignmentAndEnrollmentEnforceYearLevelInstructorDepartmentAndAllSections() {
+        CourseRepository courseRepo = mock(CourseRepository.class);
+        InstructorService insService = mock(InstructorService.class);
+        CourseOfferingService offeringService = new CourseOfferingService(
+                courseOfferingRepository,
+                courseRepo,
+                semesterRepository,
+                instructorRepository,
+                programRepository,
+                enrollmentRepository,
+                insService,
+                auditLogService
+        );
+        EnrollmentService enrollmentService = new EnrollmentService(
+                enrollmentRepository,
+                studentRepository,
+                courseOfferingRepository,
+                userRepository,
+                programRepository,
+                instructorRepository,
+                auditLogService
+        );
+
+        Program csProg = Program.builder().id(1L).code("CS").name("BSc CS").build();
+        Department compDept = Department.builder().id(5L).code("COMP").name("Computing").program(csProg).build();
+        Department itDept = Department.builder().id(6L).code("IT").name("IT").program(csProg).build();
+        AcademicYear ay = AcademicYear.builder().id(2L).name("2026/2027").isActive(true).build();
+        Semester sem1 = Semester.builder().id(3L).name("Sem 1").academicYear(ay).isActive(true).build();
+        Course cs101Year1 = Course.builder().id(8L).code("CS101").name("Intro CS").department(compDept).yearLevel(1).build();
+
+        User insUser1 = User.builder().id(20L).firstName("Alice").lastName("Comp").isActive(true).build();
+        User insUser2 = User.builder().id(21L).firstName("Bob").lastName("IT").isActive(true).build();
+        Instructor compInstructor = Instructor.builder().id(30L).user(insUser1).department(compDept).employeeId("INS-030").build();
+        Instructor itInstructor = Instructor.builder().id(31L).user(insUser2).department(itDept).employeeId("INS-031").build();
+
+        when(courseOfferingRepository.existsByCourseIdAndSemesterIdAndSection(any(), any(), any())).thenReturn(false);
+        when(courseRepo.findById(8L)).thenReturn(Optional.of(cs101Year1));
+        when(semesterRepository.findById(3L)).thenReturn(Optional.of(sem1));
+        when(programRepository.findById(1L)).thenReturn(Optional.of(csProg));
+        when(instructorRepository.findById(30L)).thenReturn(Optional.of(compInstructor));
+        when(instructorRepository.findById(31L)).thenReturn(Optional.of(itInstructor));
+
+        // 1. Year 1 course cannot be assigned to Year 2 students
+        assertThrows(BusinessRuleException.class, () -> offeringService.createOffering(
+                CourseOfferingDto.builder()
+                        .courseId(8L).semesterId(3L).programId(1L)
+                        .instructorId(30L).studentYearLevel(2).section("A")
+                        .build()
+        ));
+
+        // 2. Instructor from IT department cannot be assigned to COMP department course
+        assertThrows(BusinessRuleException.class, () -> offeringService.createOffering(
+                CourseOfferingDto.builder()
+                        .courseId(8L).semesterId(3L).programId(1L)
+                        .instructorId(31L).studentYearLevel(1).section("A")
+                        .build()
+        ));
+
+        // 3. Valid assignment with "ALL" sections & Year 1 succeeds
+        when(courseOfferingRepository.save(any())).thenAnswer(inv -> {
+            CourseOffering saved = inv.getArgument(0);
+            saved.setId(55L);
+            return saved;
+        });
+        CourseOfferingDto createdAll = offeringService.createOffering(
+                CourseOfferingDto.builder()
+                        .courseId(8L).semesterId(3L).programId(1L)
+                        .instructorId(30L).studentYearLevel(1).section("All Sections")
+                        .build()
+        );
+        assertEquals("ALL", createdAll.getSection());
+        assertEquals(1, createdAll.getStudentYearLevel());
+
+        // 4. Enrollment blocks Year 2 student from Year 1 offering, and Section "ALL" selects both Sec A & Sec B Year 1 students
+        CourseOffering year1AllSections = CourseOffering.builder()
+                .id(55L).course(cs101Year1).program(csProg).semester(sem1)
+                .instructor(compInstructor).studentYearLevel(1).section("ALL").maxStudents(100).isActive(true)
+                .build();
+        Student year2Student = Student.builder()
+                .id(201L).user(User.builder().id(40L).firstName("Yr2").lastName("Stu").email("y2@c.edu").isActive(true).build())
+                .registrationNumber("CS201").program(csProg).department(compDept).academicYear(ay).yearOfStudy(2).section("A").isActive(true)
+                .build();
+        Student year1SecA = Student.builder()
+                .id(202L).user(User.builder().id(41L).firstName("Yr1").lastName("A").email("y1a@c.edu").isActive(true).build())
+                .registrationNumber("CS101A").program(csProg).department(compDept).academicYear(ay).yearOfStudy(1).section("A").isActive(true)
+                .build();
+        Student year1SecB = Student.builder()
+                .id(203L).user(User.builder().id(42L).firstName("Yr1").lastName("B").email("y1b@c.edu").isActive(true).build())
+                .registrationNumber("CS101B").program(csProg).department(compDept).academicYear(ay).yearOfStudy(1).section("B").isActive(true)
+                .build();
+
+        when(courseOfferingRepository.findById(55L)).thenReturn(Optional.of(year1AllSections));
+        when(studentRepository.findById(201L)).thenReturn(Optional.of(year2Student));
+        assertThrows(BusinessRuleException.class, () -> enrollmentService.enrollStudent(
+                EnrollmentDto.builder().studentId(201L).courseOfferingId(55L).build()
+        ));
+
+        when(enrollmentRepository.findByCourseOfferingId(55L)).thenReturn(List.of());
+        when(studentRepository.findScopedStudents(1L, null, null, null, null, true))
+                .thenReturn(List.of(year1SecA, year1SecB, year2Student));
+        List<EligibleStudentDto> allSecEligible = enrollmentService.getEligibleStudentsForOffering(55L, false, false);
+        assertEquals(2, allSecEligible.size());
+        assertTrue(allSecEligible.stream().allMatch(EligibleStudentDto::isRecommendedSelected));
     }
 }

@@ -49,7 +49,6 @@ public class ExaminationDto {
     private BigDecimal passingMarks;
     private Boolean randomizeQuestions;
     private Boolean randomizeOptions;
-    private Integer attemptLimit;
     private Boolean negativeMarkingEnabled;
     private BigDecimal negativeMarkValue;
 
@@ -80,7 +79,6 @@ public class ExaminationDto {
                 .passingMarks(e.getPassingMarks())
                 .randomizeQuestions(e.getRandomizeQuestions())
                 .randomizeOptions(e.getRandomizeOptions())
-                .attemptLimit(e.getAttemptLimit())
                 .negativeMarkingEnabled(e.getNegativeMarkingEnabled())
                 .negativeMarkValue(e.getNegativeMarkValue())
                 .status(e.getStatus())

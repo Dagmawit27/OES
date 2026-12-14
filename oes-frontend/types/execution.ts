@@ -74,7 +74,6 @@ export interface ExamExecutionPayload {
   totalMarks: number;
   passingMarks: number;
   attemptNumber: number;
-  attemptLimit: number;
   status: AttemptStatus;
   startedAt: string;
   activeSince?: string;

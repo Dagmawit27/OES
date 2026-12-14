@@ -63,7 +63,6 @@ export default function CreateExaminationPage() {
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [totalMarks, setTotalMarks] = useState(10);
   const [passingMarks, setPassingMarks] = useState(5);
-  const [attemptLimit, setAttemptLimit] = useState(1);
   const [randomizeQuestions, setRandomizeQuestions] = useState(false);
   const [randomizeOptions, setRandomizeOptions] = useState(false);
   const [negativeMarkingEnabled, setNegativeMarkingEnabled] = useState(false);
@@ -447,7 +446,6 @@ export default function CreateExaminationPage() {
       passingMarks: Number(passingMarks),
       randomizeQuestions,
       randomizeOptions,
-      attemptLimit: Number(attemptLimit),
       negativeMarkingEnabled,
       negativeMarkValue: negativeMarkingEnabled ? Number(negativeMarkValue) : 0,
       questions: selectedItems.map((item, idx) => ({
@@ -880,20 +878,6 @@ export default function CreateExaminationPage() {
                     onChange={(e) => setDurationMinutes(Number(e.target.value))}
                     className="text-xs"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Attempt Limit</label>
-                  <select
-                    value={attemptLimit}
-                    onChange={(e) => setAttemptLimit(Number(e.target.value))}
-                    className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value={1}>1 Attempt (Strict Exam)</option>
-                    <option value={2}>2 Attempts</option>
-                    <option value={3}>3 Attempts</option>
-                    <option value={99}>Unlimited Attempts (Practice)</option>
-                  </select>
                 </div>
               </CardContent>
             </Card>

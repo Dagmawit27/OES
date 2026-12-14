@@ -199,7 +199,6 @@ public class ExaminationService {
                 .passingMarks(request.getPassingMarks())
                 .randomizeQuestions(Boolean.TRUE.equals(request.getRandomizeQuestions()))
                 .randomizeOptions(Boolean.TRUE.equals(request.getRandomizeOptions()))
-                .attemptLimit(request.getAttemptLimit() != null ? request.getAttemptLimit() : 1)
                 .negativeMarkingEnabled(Boolean.TRUE.equals(request.getNegativeMarkingEnabled()))
                 .negativeMarkValue(request.getNegativeMarkValue() != null ? request.getNegativeMarkValue() : BigDecimal.ZERO)
                 .status(ExamStatus.DRAFT)
@@ -245,7 +244,6 @@ public class ExaminationService {
         exam.setPassingMarks(request.getPassingMarks());
         exam.setRandomizeQuestions(Boolean.TRUE.equals(request.getRandomizeQuestions()));
         exam.setRandomizeOptions(Boolean.TRUE.equals(request.getRandomizeOptions()));
-        exam.setAttemptLimit(request.getAttemptLimit() != null ? request.getAttemptLimit() : 1);
         exam.setNegativeMarkingEnabled(Boolean.TRUE.equals(request.getNegativeMarkingEnabled()));
         exam.setNegativeMarkValue(request.getNegativeMarkValue() != null ? request.getNegativeMarkValue() : BigDecimal.ZERO);
 

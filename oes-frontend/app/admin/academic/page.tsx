@@ -3079,6 +3079,21 @@ export default function AdminAcademicHubPage() {
           academicYears={academicYears}
           semesters={semesters}
           instructors={allInstructors}
+          availableSections={Array.from(
+            new Set(
+              [
+                ...allRegisteredStudents
+                  .filter(
+                    (st) =>
+                      (!assignmentForm.programId ||
+                        st.programId === Number(assignmentForm.programId)) &&
+                      (!selectedDepartmentId || st.departmentId === selectedDepartmentId)
+                  )
+                  .map((st) => (st.section || "").trim().toUpperCase()),
+                ...programOfferings.map((o) => (o.section || "").trim().toUpperCase()),
+              ].filter((sec) => sec && sec !== "ALL")
+            )
+          ).sort()}
           submitting={submitting}
           onClose={() => {
             setShowAssignmentModal(false);

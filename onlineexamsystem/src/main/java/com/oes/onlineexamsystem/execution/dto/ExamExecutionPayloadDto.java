@@ -31,7 +31,6 @@ public class ExamExecutionPayloadDto {
     private BigDecimal passingMarks;
 
     private Integer attemptNumber;
-    private Integer attemptLimit;
     private AttemptStatus status;
 
     private Instant startedAt;

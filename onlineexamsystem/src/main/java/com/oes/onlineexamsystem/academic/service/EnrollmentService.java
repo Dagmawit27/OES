@@ -152,7 +152,10 @@ public class EnrollmentService {
                             || (s.getAcademicYear() != null && s.getAcademicYear().getId().equals(offeringYear.getId()));
                     boolean matchesLevel = offeringYearLevel == null
                             || Objects.equals(s.getYearOfStudy(), offeringYearLevel);
+                    boolean isAllSections = StringUtils.hasText(offeringSection)
+                            && "ALL".equalsIgnoreCase(offeringSection.trim());
                     boolean matchesSec = !StringUtils.hasText(offeringSection)
+                            || isAllSections
                             || (StringUtils.hasText(s.getSection())
                                 && offeringSection.trim().equalsIgnoreCase(s.getSection().trim()));
 
@@ -255,6 +258,9 @@ public class EnrollmentService {
         Program offeringProgram = offering.getProgram() != null
                 ? offering.getProgram()
                 : (offering.getCourse().getDepartment() != null ? offering.getCourse().getDepartment().getProgram() : null);
+        Integer requiredYearLevel = offering.getStudentYearLevel() != null
+                ? offering.getStudentYearLevel()
+                : (offering.getCourse() != null ? offering.getCourse().getYearLevel() : null);
 
         // Resolve existing student (by student.id or user.id), or register an unassigned ROLE_STUDENT user into offeringProgram
         Student student = studentRepository.findById(dto.getStudentId())
@@ -282,6 +288,15 @@ public class EnrollmentService {
 
         if (!Boolean.TRUE.equals(student.getIsActive())) {
             throw new BusinessRuleException("Cannot enroll inactive student '" + student.getRegistrationNumber() + "'.");
+        }
+
+        if (requiredYearLevel != null && student.getYearOfStudy() != null
+                && !requiredYearLevel.equals(student.getYearOfStudy())) {
+            throw new BusinessRuleException(
+                    "Student '" + student.getRegistrationNumber() + "' is in Year " + student.getYearOfStudy()
+                            + " and cannot be enrolled in Year " + requiredYearLevel + " course '"
+                            + offering.getCourse().getCode() + "'."
+            );
         }
 
         boolean isCrossDept = offering.getCourse().getDepartment() != null
@@ -376,6 +391,9 @@ public class EnrollmentService {
         Program offeringProgram = offering.getProgram() != null
                 ? offering.getProgram()
                 : (offering.getCourse().getDepartment() != null ? offering.getCourse().getDepartment().getProgram() : null);
+        Integer requiredYearLevel = offering.getStudentYearLevel() != null
+                ? offering.getStudentYearLevel()
+                : (offering.getCourse() != null ? offering.getCourse().getYearLevel() : null);
 
         User actor = resolveCurrentUser();
         EnrollmentSource source = request.getEnrollmentSource() != null
@@ -401,6 +419,14 @@ public class EnrollmentService {
             if (!Boolean.TRUE.equals(student.getIsActive())) {
                 failed++;
                 messages.add(student.getRegistrationNumber() + ": student record is inactive");
+                continue;
+            }
+
+            if (requiredYearLevel != null && student.getYearOfStudy() != null
+                    && !requiredYearLevel.equals(student.getYearOfStudy())) {
+                failed++;
+                messages.add(student.getRegistrationNumber() + ": student is in Year " + student.getYearOfStudy()
+                        + ", but course '" + offering.getCourse().getCode() + "' requires Year " + requiredYearLevel);
                 continue;
             }
 
@@ -476,6 +502,14 @@ public class EnrollmentService {
                 .build();
     }
 
+    private boolean matchesSectionForAutoEnroll(CourseOffering offering, Student student) {
+        String offSec = offering.getSection();
+        if (!StringUtils.hasText(offSec) || "ALL".equalsIgnoreCase(offSec.trim())) {
+            return true;
+        }
+        return StringUtils.hasText(student.getSection()) && offSec.trim().equalsIgnoreCase(student.getSection().trim());
+    }
+
     @Transactional
     @Caching(evict = {
         @CacheEvict(value = "courseOfferings", allEntries = true),
@@ -494,7 +528,9 @@ public class EnrollmentService {
                 student.getYearOfStudy()
         );
         for (CourseOffering offering : matchingOfferings) {
-            enrollIfAbsentWithinCapacity(student, offering);
+            if (matchesSectionForAutoEnroll(offering, student)) {
+                enrollIfAbsentWithinCapacity(student, offering);
+            }
         }
     }
 
@@ -516,11 +552,14 @@ public class EnrollmentService {
         }
         Long departmentId = offering.getCourse().getDepartment().getId();
         Long academicYearId = offering.getSemester().getAcademicYear().getId();
-        Integer offeringYearLevel = offering.getStudentYearLevel();
+        Integer offeringYearLevel = offering.getStudentYearLevel() != null
+                ? offering.getStudentYearLevel()
+                : offering.getCourse().getYearLevel();
 
         List<Student> cohortStudents = studentRepository.findByDepartmentIdAndAcademicYearId(departmentId, academicYearId);
         for (Student student : cohortStudents) {
-            if (offeringYearLevel == null || offeringYearLevel.equals(student.getYearOfStudy())) {
+            if ((offeringYearLevel == null || offeringYearLevel.equals(student.getYearOfStudy()))
+                    && matchesSectionForAutoEnroll(offering, student)) {
                 enrollIfAbsentWithinCapacity(student, offering);
             }
         }
